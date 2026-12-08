@@ -101,6 +101,17 @@ describe('HTML, read back as Markdown', () => {
     ).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |');
   });
 
+  /**
+   * The words of a cell have their pipes escaped with everything else that
+   * means something, and the table used to escape them again, which wrote a
+   * backslash that stood for itself and a pipe after it that cut the cell.
+   */
+  it('escapes a pipe in a cell once, and one in code in a cell too', () => {
+    expect(markdownFromHtml('<table><tr><th>a|b</th><th><code>c|d</code></th></tr></table>')).toBe(
+      '| a\\|b | `c\\|d` |\n| --- | --- |'
+    );
+  });
+
   it('escapes what would otherwise have meant something', () => {
     expect(markdownFromHtml('<p>2 * 3 _ 4 [5] &lt;b&gt;</p>')).toBe(
       '2 \\* 3 \\_ 4 \\[5\\] \\<b\\>'

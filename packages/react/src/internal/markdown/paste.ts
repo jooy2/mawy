@@ -340,9 +340,17 @@ function listOf(element: HTMLElement, reading: Reading): string {
 }
 
 function tableOf(element: HTMLElement, reading: Reading): string {
+  // The words of a cell have had their pipes escaped already, with every other
+  // character that means something in a line (see `escapeText`); what is left
+  // unescaped is a pipe inside a code span, which a table row splits at all the
+  // same. Escaping all of them again put a backslash in front of the backslash,
+  // which then stood for itself, and the pipe after it cut the cell in two.
   const rows = [...element.querySelectorAll('tr')].map((row) =>
     [...row.children].map((cell) =>
-      inlineOf(cell.childNodes, reading).replace(/\n/g, ' ').replace(/\|/g, '\\|').trim()
+      inlineOf(cell.childNodes, reading)
+        .replace(/\n/g, ' ')
+        .replace(/(?<!\\)\|/g, '\\|')
+        .trim()
     )
   );
 
