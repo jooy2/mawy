@@ -124,8 +124,11 @@ function caretIn(root: HTMLElement): void {
   selection.addRange(range);
 }
 
-function clipboardEvent(clipboard: DataTransfer): ClipboardEvent {
-  const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+function clipboardEvent(
+  clipboard: DataTransfer,
+  kind: 'paste' | 'copy' | 'cut' = 'paste'
+): ClipboardEvent {
+  const event = new ClipboardEvent(kind, { bubbles: true, cancelable: true });
 
   if (event.clipboardData !== clipboard) {
     Object.defineProperty(event, 'clipboardData', { value: clipboard, configurable: true });
@@ -5469,6 +5472,104 @@ describe('tables', () => {
     );
 
     expect(new Set(drawn).size).toBe(3);
+  });
+
+  /**
+   * Cells dragged over and copied are cells, not the table around them. Another
+   * program gets a grid it can paste into a spreadsheet, and this editor gets
+   * the Markdown of each cell, which a paste into a table writes over the cells
+   * from the caret on, the way a spreadsheet does, rather than as the text of
+   * a whole table inside one cell.
+   */
+  it('copies the cells a selection covers, and pastes them over the cells from the caret', async () => {
+    const onChange = vi.fn();
+    const screen = await render(
+      <MawyEditor
+        defaultValue={'| a | b | c |\n| --- | --- | --- |\n| 1 | **2** | 3 |\n| 4 | 5 | 6 |'}
+        mode="wysiwyg"
+        onChange={onChange}
+      />
+    );
+    const body = bodyOf(screen);
+    const cells = [...body.querySelectorAll('td')];
+    const clipboard = new DataTransfer();
+
+    body.focus();
+    document.getSelection()?.setBaseAndExtent(cells[0], 0, cells[4], cells[4].childNodes.length);
+    await new Promise((done) => setTimeout(done, 30));
+    body.dispatchEvent(clipboardEvent(clipboard, 'copy'));
+
+    expect(clipboard.getData('text/plain')).toBe('1\t2\n4\t5');
+    expect(clipboard.getData('text/html')).toContain('<strong>2</strong>');
+
+    put(body, 'b', 1);
+    body.dispatchEvent(clipboardEvent(clipboard));
+
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith(
+        '| a | 1 | **2** |\n| --- | --- | --- |\n| 1 | 4 | 5 |\n| 4 | 5 | 6 |'
+      )
+    );
+  });
+
+  it('grows the table to hold cells pasted near its edge, from a spreadsheet too', async () => {
+    const onChange = vi.fn();
+    const screen = await render(
+      <MawyEditor
+        defaultValue={'| a | b |\n| --- | --- |\n| 1 | 2 |'}
+        mode="wysiwyg"
+        onChange={onChange}
+      />
+    );
+    const clipboard = new DataTransfer();
+
+    // What a spreadsheet puts there: a table and nothing else, with a pipe in
+    // one cell and nothing in another.
+    clipboard.setData(
+      'text/html',
+      '<html><body><table><tr><td>x</td><td>y|z</td></tr><tr><td>p</td><td></td></tr></table></body></html>'
+    );
+    clipboard.setData('text/plain', 'x\ty|z\np\t');
+    put(bodyOf(screen), '2', 1);
+    bodyOf(screen).dispatchEvent(clipboardEvent(clipboard));
+
+    // A column on the right and a row underneath, and the pipe kept in its cell.
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith(
+        '| a | b |  |\n| --- | --- | --- |\n| 1 | x | y\\|z |\n|  | p |  |'
+      )
+    );
+  });
+
+  it('empties the cells it cuts, and keeps the table its shape', async () => {
+    const onChange = vi.fn();
+    const screen = await render(
+      <MawyEditor
+        defaultValue={'| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |'}
+        mode="wysiwyg"
+        onChange={onChange}
+      />
+    );
+    const body = bodyOf(screen);
+    const cells = [...body.querySelectorAll('th, td')];
+    const clipboard = new DataTransfer();
+
+    body.focus();
+    document.getSelection()?.setBaseAndExtent(cells[1], 0, cells[5], cells[5].childNodes.length);
+    await new Promise((done) => setTimeout(done, 30));
+    body.dispatchEvent(clipboardEvent(clipboard, 'cut'));
+
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith('| a |  |  |\n| --- | --- | --- |\n| 1 |  |  |')
+    );
+    expect(clipboard.getData('text/plain')).toBe('b\tc\n2\t3');
+
+    put(body, 'a', 1);
+    body.dispatchEvent(clipboardEvent(clipboard));
+
+    await vi.waitFor(() =>
+      expect(onChange).toHaveBeenLastCalledWith('| b | c |  |\n| --- | --- | --- |\n| 2 | 3 |  |')
+    );
   });
 
   it('aligns the column the caret is in from the bar, and shows how it is aligned', async () => {

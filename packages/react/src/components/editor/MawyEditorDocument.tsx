@@ -17,6 +17,7 @@ import {
   crowdedBy,
   indent,
   removeBlock,
+  runTableCommand,
   type MawyCommand,
   type MawyCrowding
 } from '../../internal/commands.js';
@@ -40,11 +41,15 @@ import {
   type RenderContext
 } from '../../internal/markdown/render.js';
 import {
+  MAWY_CELLS,
   NOTE_INDENT,
   besideLink,
   blankAbove,
   blankParagraphs,
   blockAt,
+  cellsOnClipboard,
+  cellsPasted,
+  copiedCells,
   documentAt,
   editFor,
   editForText,
@@ -937,6 +942,23 @@ export const MawyEditorDocument = React.forwardRef<HTMLElement, MawyEditorDocume
           return { start, end: Math.max(start, to ?? start) };
         };
 
+        // Cells copied out of a table, into a table: written into the cells from
+        // the one the caret is in, as a spreadsheet pastes a range. One cell is
+        // its words, put in where the caret is like any other words. See
+        // `cellsPasted`.
+        const cell = Boolean(where && /^T[DH]$/.test(blockAt(element, where)?.tagName ?? ''));
+        const cells = cell ? cellsOnClipboard(event.clipboardData, now.options) : null;
+
+        if (cells && (cells.length > 1 || cells[0].length > 1)) {
+          const edit = cellsPasted(now.value, selected().start, cells, now.options);
+
+          if (edit) {
+            now.onEdit(edit);
+
+            return;
+          }
+        }
+
         if (images.length) {
           // A file on the clipboard with no markup beside it is a screenshot.
           // Inside a code block it is not one, because everything in there is
@@ -985,8 +1007,7 @@ export const MawyEditorDocument = React.forwardRef<HTMLElement, MawyEditorDocume
         // Into a table cell, on the one line a cell is: a line ending would end
         // the row, so each is the `<br>` a cell writes one with, and a pipe is
         // escaped, or it would be the edge of a cell of its own.
-        const cell = Boolean(where && /^T[DH]$/.test(blockAt(element, where)?.tagName ?? ''));
-        const text = markdownFor(event.clipboardData, literal);
+        const text = cells ? (cells[0][0] ?? '') : markdownFor(event.clipboardData, literal);
         const edit = editForText(
           element,
           now.value,
@@ -1018,6 +1039,36 @@ export const MawyEditorDocument = React.forwardRef<HTMLElement, MawyEditorDocume
        */
       const copied = (event: ClipboardEvent) => {
         const now = latest.current;
+        // More than one cell of a table: the cells, rather than the table they
+        // are drawn in. See `copiedCells`.
+        const cells = event.clipboardData
+          ? copiedCells(element, now.value, aim.current, now.options)
+          : null;
+
+        if (cells && event.clipboardData) {
+          event.preventDefault();
+          event.clipboardData.setData('text/plain', cells.text);
+          event.clipboardData.setData('text/html', cells.html);
+          event.clipboardData.setData(MAWY_CELLS, JSON.stringify(cells.cells));
+
+          // Refused here, the cut never reaches `beforeinput`, so the cells are
+          // emptied here too, the way a deletion over them empties them.
+          const cleared =
+            event.type === 'cut' && !now.readOnly
+              ? runTableCommand('clearCells', {
+                  value: now.value,
+                  start: cells.start,
+                  end: cells.end
+                })
+              : null;
+
+          if (cleared) {
+            now.onEdit({ value: cleared.value, caret: cleared.start });
+          }
+
+          return;
+        }
+
         const picture = selectedPicture(element);
         const range = picture ? rangeOf(picture) : null;
 

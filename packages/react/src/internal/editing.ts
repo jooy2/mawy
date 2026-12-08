@@ -29,7 +29,7 @@ import {
   tableSpanAt,
   type MawyCommand
 } from './commands.js';
-import type { MdNode, MdRange } from './markdown/ast.js';
+import type { MdNode, MdRange, MdTable, MdTableRow } from './markdown/ast.js';
 import type { MarkdownOptions } from './markdown/parse.js';
 import { documentOf } from './markdown/parsed.js';
 import { markdownFromHtml, wrappedPlainText } from './markdown/paste.js';
@@ -2395,6 +2395,371 @@ function intoClearedCell(value: string, caret: number, text: string): MawyEdit {
     value: `${value.slice(0, from)} ${text} ${value.slice(caret)}`,
     caret: from + 1 + text.length
   };
+}
+
+/**
+ * The kind of clipboard data that holds cells copied off the drawn document: a
+ * JSON array of rows, each an array of what is written in each cell.
+ *
+ * What the browser puts on the clipboard for cells selected on a page is the
+ * table they are in, drawn, and pasting that back read it as Markdown: a whole
+ * table, pipes and delimiter row, written as the words of the one cell the caret
+ * was in. The cells themselves, written as they are written, are what a paste
+ * into a table wants, the way a range of cells is pasted in a spreadsheet. See
+ * `copiedCells` and `cellsPasted`.
+ */
+export const MAWY_CELLS = 'application/x-mawy-cells';
+
+/** The table a place in the document is inside, if it is inside one. */
+function tableIn(nodes: readonly MdNode[], at: number): MdTable | null {
+  for (const node of nodes) {
+    if (at < node.range.start || at > node.range.end) {
+      continue;
+    }
+
+    if (node.type === 'table') {
+      return node;
+    }
+
+    const inside = 'children' in node ? tableIn(node.children as MdNode[], at) : null;
+
+    if (inside) {
+      return inside;
+    }
+  }
+
+  return null;
+}
+
+/** The table a place is inside, read with the parser. */
+function tableAround(value: string, at: number, options: MarkdownOptions): MdTable | null {
+  const { root, footnotes } = documentOf(value, options);
+
+  return tableIn([...root.children, ...footnotes], at);
+}
+
+/**
+ * The row a line of a table is, counted the way `tableSpanAt` counts lines: the
+ * header is line `0`, the delimiter row line `1`, and the body from line `2`.
+ */
+const rowOn = (table: MdTable, line: number): MdTableRow | undefined =>
+  table.children[line === 0 ? 0 : line - 1];
+
+/** The lines of a table a run of rows is written on, from `line`, skipping the delimiter row. */
+function linesFrom(line: number, count: number): number[] {
+  return Array.from({ length: count }, (_, index) =>
+    line === 0 ? (index === 0 ? 0 : index + 1) : line + index
+  );
+}
+
+/** Whether a row's last character is a pipe that closes it rather than an escaped one. */
+const closedRow = (text: string) => /(?:^|[^\\])\|$/.test(text);
+
+/**
+ * The cells selected on the drawn document, ready for the clipboard: what each is
+ * written with, for a paste back into a table; the words each draws, a tab
+ * between cells and a line between rows, for a field that takes plain text; and
+ * a table of what each draws, for anywhere that reads markup, which is how a
+ * spreadsheet takes a range. `null` where the selection is not more than one
+ * cell of one table, which the browser copies as it always has.
+ */
+export function copiedCells(
+  root: HTMLElement,
+  value: string,
+  aim: MawyAim | null,
+  options: MarkdownOptions
+): { start: number; end: number; cells: string[][]; text: string; html: string } | null {
+  const selection = root.ownerDocument.getSelection();
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+
+  if (!range || range.collapsed || !value.includes('|')) {
+    return null;
+  }
+
+  const one = documentAt(root, range.startContainer, range.startOffset, value, aim);
+  const other = documentAt(root, range.endContainer, range.endOffset, value, aim);
+
+  if (one === null || other === null) {
+    return null;
+  }
+
+  const start = Math.min(one, other);
+  const end = Math.max(one, other);
+  const span = cellsSelected(value, start, end) ? tableSpanAt(value, start, end) : null;
+  const table = span ? tableAround(value, start, options) : null;
+
+  if (!span || !table) {
+    return null;
+  }
+
+  const owner = root.ownerDocument;
+  const drawn = owner.createElement('table');
+  const cells: string[][] = [];
+  const text: string[] = [];
+
+  for (let line = span.top; line <= span.bottom; line += 1) {
+    const row = line === 1 ? undefined : rowOn(table, line);
+
+    if (!row) {
+      continue;
+    }
+
+    const shown = [...root.querySelectorAll('tr[data-mawy-range]')].find((each) => {
+      const at = rangeOf(each);
+
+      return at?.start === row.range.start && at.end === row.range.end;
+    });
+    const out = owner.createElement('tr');
+    const written: string[] = [];
+    const words: string[] = [];
+
+    for (let column = span.left; column <= span.right; column += 1) {
+      const cell = row.children[column];
+      const element = shown?.children[column] as HTMLElement | undefined;
+      const copy = owner.createElement(row.header ? 'th' : 'td');
+
+      written.push(cell ? value.slice(cell.range.start, cell.range.end) : '');
+      words.push((element?.innerText ?? '').replace(/\s+/g, ' ').trim());
+
+      for (const child of element ? [...element.childNodes] : []) {
+        copy.append(plainCopy(child.cloneNode(true)));
+      }
+
+      out.append(copy);
+    }
+
+    cells.push(written);
+    text.push(words.join('\t'));
+    drawn.append(out);
+  }
+
+  return { start, end, cells, text: text.join('\n'), html: drawn.outerHTML };
+}
+
+/** The attributes markup copied out of the drawn document keeps. */
+const KEPT = new Set(['href', 'src', 'alt', 'title']);
+
+/**
+ * A drawn node with everything the editor put on it for its own sake taken off:
+ * ranges, classes, the state of a control. What is left is what it says.
+ */
+function plainCopy(node: Node): Node {
+  if (node.nodeType !== 1) {
+    return node;
+  }
+
+  for (const element of [node as Element, ...(node as Element).querySelectorAll('*')]) {
+    for (const name of element.getAttributeNames()) {
+      if (!KEPT.has(name)) {
+        element.removeAttribute(name);
+      }
+    }
+  }
+
+  return node;
+}
+
+/**
+ * The cells a clipboard is carrying, as what is written in each, or `null` for
+ * a clipboard with no cells on it.
+ *
+ * Cells this editor copied are taken as they were written. A table anywhere
+ * else — a range out of a spreadsheet, rows off a web page — is read as
+ * Markdown first, and is cells only where that is one table and nothing else.
+ * What comes in through either is written onto one line of a row, so a line
+ * ending is the `<br>` a cell writes one with and a pipe is escaped, as in any
+ * other paste into a cell.
+ */
+export function cellsOnClipboard(
+  clipboard: { getData(kind: string): string } | null,
+  options: MarkdownOptions
+): string[][] | null {
+  const own = clipboard?.getData(MAWY_CELLS);
+  const inCell = (text: unknown) =>
+    typeof text === 'string'
+      ? text
+          .replace(/\r?\n/g, '<br>')
+          .replace(/(?<!\\)\|/g, '\\|')
+          .trim()
+      : '';
+
+  if (own) {
+    try {
+      const rows: unknown = JSON.parse(own);
+
+      if (Array.isArray(rows) && rows.length && rows.every((row) => Array.isArray(row))) {
+        return (rows as unknown[][]).map((row) => row.map(inCell));
+      }
+    } catch {
+      // Not ours after all: read as anything else on the clipboard is.
+    }
+  }
+
+  const html = clipboard?.getData('text/html') ?? '';
+
+  if (!/<table[\s>]/i.test(html)) {
+    return null;
+  }
+
+  const markdown = markdownFromHtml(html);
+  const blocks = documentOf(markdown, options).root.children;
+  const table = blocks.length === 1 && blocks[0].type === 'table' ? blocks[0] : null;
+
+  return table
+    ? table.children.map((row) =>
+        row.children.map((cell) => markdown.slice(cell.range.start, cell.range.end))
+      )
+    : null;
+}
+
+/**
+ * Cells written into a table from the cell a place is in, rightwards and down,
+ * the way a range is pasted into a spreadsheet; or `null` where the place is not
+ * in a table.
+ *
+ * What does not fit is made room for: rows under the last one and columns after
+ * the last, as many as the cells need. The header is written into like any other
+ * row, and the delimiter row is stepped over, since it holds no cell. Each cell
+ * written is written over, and the rest of the table is left exactly as it was,
+ * spaces and all. The caret ends at the end of the last cell written.
+ */
+export function cellsPasted(
+  value: string,
+  at: number,
+  cells: readonly (readonly string[])[],
+  options: MarkdownOptions
+): MawyEdit | null {
+  const span = tableSpanAt(value, at, at);
+  let table = span ? tableAround(value, at, options) : null;
+  const width = Math.max(0, ...cells.map((row) => row.length));
+
+  if (!span || !table || !cells.length || !width) {
+    return null;
+  }
+
+  const anchor = table.range.start;
+  const lines = linesFrom(span.top, cells.length);
+  let next = value;
+
+  // Rows first, written straight under the last one with whatever holds the
+  // table in front of each: a quotation's `>`, a list item's indentation.
+  const missing = lines[lines.length - 1] - table.children.length;
+
+  if (missing > 0) {
+    const last = table.children[table.children.length - 1];
+    const prefix = next.slice(startOfLine(next, last.range.start), last.range.start);
+    const row = `\n${prefix}|${'  |'.repeat(table.align.length)}`;
+
+    next = next.slice(0, last.range.end) + row.repeat(missing) + next.slice(last.range.end);
+  }
+
+  // Then columns, one at a time after the last, which `addColumnAfter` already
+  // writes into every line of the table, the delimiter row included.
+  for (let count = span.left + width - table.align.length; count > 0; count -= 1) {
+    table = tableAround(next, anchor, options);
+
+    const header = table?.children[0];
+    const cell = header?.children[header.children.length - 1];
+    const added = cell
+      ? runTableCommand('addColumnAfter', {
+          value: next,
+          start: cell.range.start,
+          end: cell.range.start
+        })
+      : null;
+
+    if (!added) {
+      return null;
+    }
+
+    next = added.value;
+  }
+
+  table = tableAround(next, anchor, options);
+
+  if (!table) {
+    return null;
+  }
+
+  // From the last row up, so that what is written into one row leaves every
+  // row above it where the parse said it was.
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const row = rowOn(table, lines[index]);
+
+    if (row) {
+      next = rowWritten(next, row, span.left, cells[index], width);
+    }
+  }
+
+  const written = tableAround(next, anchor, options);
+  const last = written && rowOn(written, lines[lines.length - 1]);
+  const cell = last?.children[Math.min(span.left + width - 1, last.children.length - 1)];
+
+  return { value: next, caret: cell ? cell.range.end : at };
+}
+
+/**
+ * One row of a table with cells from `left` on written over, `width` of them,
+ * from what the clipboard had for that row; a cell it had nothing for is left
+ * empty, as a spreadsheet leaves it.
+ *
+ * A cell the row was too short to have — the parser reads one in as empty, at
+ * the end of the row — is written onto the end of it. A cell with nothing in it
+ * is spaces between two pipes, and what goes in goes between them with a space
+ * either side, the way a cell with something in it is written.
+ */
+function rowWritten(
+  value: string,
+  row: MdTableRow,
+  left: number,
+  cells: readonly string[] | undefined,
+  width: number
+): string {
+  const { start, end } = row.range;
+  let text = value.slice(start, end);
+  const real = row.children.filter((cell) => cell.range.start !== end).length;
+  const wanted = (column: number) => cells?.[column - left] ?? '';
+  const right = left + width - 1;
+
+  // The cells the row has not got, on its end, the rightmost thing written.
+  if (right >= real) {
+    const added = Array.from({ length: right - real + 1 }, (_, index) =>
+      real + index >= left ? wanted(real + index) : ''
+    );
+
+    text = closedRow(text)
+      ? text + added.map((each) => (each ? ` ${each} |` : '  |')).join('')
+      : text + added.map((each) => ` | ${each}`).join('');
+  }
+
+  for (let column = Math.min(right, real - 1); column >= left; column -= 1) {
+    const cell = row.children[column];
+    const from = cell.range.start - start;
+    const to = cell.range.end - start;
+    const words = wanted(column);
+
+    if (from !== to) {
+      // A row opened with no pipe has its first cell at the very start, and
+      // emptied there it would stop being a cell: the pipe goes in front.
+      text =
+        !words && from === 0 ? `| ${text.slice(to)}` : text.slice(0, from) + words + text.slice(to);
+    } else if (words) {
+      let before = from;
+      let after = from;
+
+      while (before > 0 && (text[before - 1] === ' ' || text[before - 1] === '\t')) {
+        before -= 1;
+      }
+
+      while (after < text.length && (text[after] === ' ' || text[after] === '\t')) {
+        after += 1;
+      }
+
+      text = `${text.slice(0, before)} ${words} ${text.slice(after)}`;
+    }
+  }
+
+  return value.slice(0, start) + text + value.slice(end);
 }
 
 /** A run taken out, with the markers of anything it took whole. See `widened`. */

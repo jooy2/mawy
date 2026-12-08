@@ -4,6 +4,10 @@
 
 ## vNext
 
+### Added
+
+- **Cells selected on `wysiwyg` are copied as cells, and pasted into a table the way a spreadsheet pastes a range.** A copy of more than one cell put the table drawn around them on the clipboard, and pasting it back wrote the whole table, pipes and delimiter row, as the words of the one cell the caret was in. The cells are on the clipboard now as what each is written with, as tab-separated text, and as an HTML table a spreadsheet takes. A paste into a table writes them over the cells from the caret's rightwards and down and adds the rows and columns they need; a range copied out of a spreadsheet or a table off a web page pastes the same way. A cut empties the cells it took. See [Tables](https://mawy.cdget.com/guide/editor#tables).
+
 ### Fixed
 
 - **A table pasted from HTML no longer cuts a cell in two at a `|` in its words.** The pipe was escaped twice, and the backslash that stood for itself left the pipe to end the cell.
