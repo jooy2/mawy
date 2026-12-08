@@ -2559,6 +2559,40 @@ export function heldText(
   };
 }
 
+/**
+ * A backtick typed against a code span, which goes on with the span rather than
+ * being written.
+ *
+ * Two code spans cannot be written side by side. A run of backticks closes a
+ * span only where it is as long as the one that opened it, so `` `a``b` `` is
+ * one span with two backticks in the middle of it, to CommonMark and to GitHub.
+ * A backtick typed straight after a span was a character that undid it, since
+ * `` `a`` `` is no span at all, and the next span typed made the two one, with
+ * both backticks drawn inside it. An editor that draws its formatting treats
+ * code as something the words carry, and two runs of it side by side are one
+ * run; so straight after a span the backtick puts the caret back at the end of
+ * its words, where what is typed next is code, and there the backtick that
+ * would close it steps over the backticks that already do. A space typed first
+ * keeps two spans two, as it does in the file.
+ */
+function codeEdge(value: string, at: number, text: string): MawyEdit | null {
+  if (text !== '`') {
+    return null;
+  }
+
+  const code = runsAround(value, at).find((run) => run.command === 'code');
+
+  if (!code) {
+    return null;
+  }
+
+  return at === code.range.end
+    ? { value, caret: code.end }
+    : at === code.end
+      ? { value, caret: code.range.end }
+      : null;
+}
+
 /** The formatting a space at the end of its words cannot stay inside. See `spaceOut`. */
 const FLANKED: ReadonlySet<MawyCommand> = new Set<MawyCommand>(['bold', 'italic', 'strikethrough']);
 
@@ -3817,6 +3851,13 @@ function editMade(
           value: `${value.slice(0, from)} ${event.data} ${value.slice(start)}`,
           caret: from + 1 + event.data.length
         };
+      }
+
+      // A backtick against a code span goes on with the span. See `codeEdge`.
+      const edge = start === end && tag !== 'PRE' ? codeEdge(value, start, event.data) : null;
+
+      if (edge) {
+        return edge;
       }
 
       // At the outer edge of a link, where what is typed goes beside the link

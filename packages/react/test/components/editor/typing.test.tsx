@@ -491,6 +491,41 @@ describe('a list', () => {
   });
 });
 
+describe('a code span', () => {
+  /**
+   * Two code spans cannot be written side by side: `` `ab``t` `` is one span with
+   * two backticks inside it. A backtick typed straight after a span goes on
+   * with the span instead, the way two runs of code are one run in an editor
+   * that draws its formatting. See `codeEdge`.
+   */
+  it('goes on with a backtick typed straight after it, and steps out with the next', async () => {
+    const { body, writes } = await editing('x');
+
+    put(body, 'x', 1);
+    await settled();
+    await userEvent.keyboard(' `ab`');
+    await writes('x `ab`');
+
+    await userEvent.keyboard('`t');
+    await writes('x `abt`');
+    expect(body.querySelectorAll('code')).toHaveLength(1);
+
+    await userEvent.keyboard('`y');
+    await writes('x `abt`y');
+  });
+
+  it('stays two spans with a space between them', async () => {
+    const { body, writes } = await editing('x');
+
+    put(body, 'x', 1);
+    await settled();
+    await userEvent.keyboard(' `a` `b`');
+
+    await writes('x `a` `b`');
+    expect(body.querySelectorAll('code')).toHaveLength(2);
+  });
+});
+
 describe('Shift+Enter', () => {
   it('draws the line it starts, at the end of a paragraph', async () => {
     const { body, writes } = await editing('hello');
