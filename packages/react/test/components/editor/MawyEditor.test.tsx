@@ -4516,15 +4516,21 @@ describe('the document surface', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('joins a list item to the one above it', async () => {
+  it('takes a list item out of its list, and then joins it to the one above it', async () => {
     const onChange = vi.fn();
     const screen = await render(
       <MawyEditor defaultValue={'- one\n- two'} mode="wysiwyg" onChange={onChange} />
     );
 
+    // The bullet first, as a word processor takes it, and the words with it
+    // only on the second press. See `lifted`.
     put(bodyOf(screen), 'two', 0);
     type(bodyOf(screen), 'deleteContentBackward');
+    expect(onChange).toHaveBeenLastCalledWith('- one\n\ntwo');
 
+    await vi.waitFor(() => expect(bodyOf(screen).querySelector('p')?.textContent).toBe('two'));
+    put(bodyOf(screen), 'two', 0);
+    type(bodyOf(screen), 'deleteContentBackward');
     expect(onChange).toHaveBeenLastCalledWith('- onetwo');
   });
 

@@ -8,6 +8,10 @@
 
 - **Cells selected on `wysiwyg` are copied as cells, and pasted into a table the way a spreadsheet pastes a range.** A copy of more than one cell put the table drawn around them on the clipboard, and pasting it back wrote the whole table, pipes and delimiter row, as the words of the one cell the caret was in. The cells are on the clipboard now as what each is written with, as tab-separated text, and as an HTML table a spreadsheet takes. A paste into a table writes them over the cells from the caret's rightwards and down and adds the rows and columns they need; a range copied out of a spreadsheet or a table off a web page pastes the same way. A cut empties the cells it took. See [Tables](https://mawy.cdget.com/guide/editor#tables).
 
+### Changed
+
+- **`Backspace` in front of the words of a list item on `wysiwyg` takes the item out of the list before it joins anything.** It joined the item's words straight onto the end of the item above, so taking a bullet off a line took the line with it. The first press leaves the words a paragraph between the two parts of the list, the way a word processor does, and the second joins that paragraph to the item above; the list is then one list again, as tight as it was, where joining a paragraph between two lists used to leave the blank lines and make it a loose one. In a numbered list the items under it are numbered again at each step. At the very top of the document the key still gives the marker up, and a numbered list under the line that leaves now starts again at `1.`, because `2.` straight under a paragraph is read as more of its words.
+
 ### Fixed
 
 - **`Enter` in a numbered list counts the items under the new one on.** The new item took the next number and every item under it kept its own, so `1.`, `2.`, `3.` with an item opened after `1.` read `1.`, `2.`, `2.`, `3.` in the document. The items under it count on now, on the source and on `wysiwyg`, as far as the list was counting one at a time, and an item whose number gains a digit takes its lines along with its words. Giving the new item up counts them back, and so does taking an empty item out with `Backspace` or `Delete` on `wysiwyg`.

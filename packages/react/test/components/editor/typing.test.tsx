@@ -343,6 +343,49 @@ describe('a list', () => {
     expect(document.getSelection()?.anchorOffset).toBe(0);
   });
 
+  it('takes the marker off an item with Backspace, and joins it to the item above with a second', async () => {
+    const { body, writes } = await editing('- one\n- two\n- three');
+
+    put(body, 'two', 0);
+    await settled();
+    await userEvent.keyboard('{Backspace}');
+
+    // A paragraph between two lists, the blank line over it what keeps it out
+    // of the item above, and the caret still in front of its words.
+    await writes('- one\n\ntwo\n- three');
+    expect(document.getSelection()?.anchorNode?.textContent).toBe('two');
+    expect(document.getSelection()?.anchorOffset).toBe(0);
+
+    // Joined, the two lists are one again and as tight as they were.
+    await userEvent.keyboard('{Backspace}');
+    await writes('- onetwo\n- three');
+    expect(body.querySelectorAll('ul')).toHaveLength(1);
+    expect(body.querySelector('li p')).toBe(null);
+  });
+
+  it('counts a numbered list on past an item taken out of it, and back once it is joined', async () => {
+    const { body, writes } = await editing('1. one\n2. two\n3. three\n4. four');
+
+    put(body, 'two', 0);
+    await settled();
+    await userEvent.keyboard('{Backspace}');
+    await writes('1. one\n\ntwo\n\n2. three\n3. four');
+
+    await userEvent.keyboard('{Backspace}');
+    await writes('1. onetwo\n2. three\n3. four');
+  });
+
+  it('takes an item out of a list inside a quotation, and leaves it in the quotation', async () => {
+    const { body, writes } = await editing('> - one\n> - two\n> - three');
+
+    put(body, 'two', 0);
+    await settled();
+    await userEvent.keyboard('{Backspace}');
+
+    await writes('> - one\n>\n> two\n> - three');
+    expect(body.querySelectorAll('blockquote')).toHaveLength(1);
+  });
+
   it('numbers the items under one Enter pushes in, and numbers them back as it goes', async () => {
     const { body, writes } = await editing('1. one\n2. two\n3. three');
 
@@ -371,6 +414,23 @@ describe('a list', () => {
 
     await userEvent.keyboard('{Backspace}');
     await writes('1. one\n2. two');
+  });
+
+  it('joins a paragraph between two lists to the one above as one tight list', async () => {
+    const back = await editing('- one\n\npara\n\n- three');
+
+    put(back.body, 'para', 0);
+    await settled();
+    await userEvent.keyboard('{Backspace}');
+    await back.writes('- onepara\n- three');
+    await back.screen.unmount();
+
+    const ahead = await editing('- one\n\npara\n\n- three');
+
+    put(ahead.body, 'one', 3);
+    await settled();
+    await userEvent.keyboard('{Delete}');
+    await ahead.writes('- onepara\n- three');
   });
 
   it('takes an empty item under the caret out with Delete', async () => {
@@ -891,7 +951,9 @@ describe('the top of the document', () => {
       ['# one', 'one', 'one'],
       ['- one', 'one', 'one'],
       ['> one', 'one', 'one'],
-      ['1. one\n2. two', 'one', 'one\n\n2. two']
+      // `1.` may start a list under a paragraph, and the list that is left goes
+      // on counting from the number the item given up had.
+      ['1. one\n2. two', 'one', 'one\n1. two']
     ]) {
       const { body, screen, writes } = await editing(value);
 

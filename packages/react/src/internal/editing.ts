@@ -20,6 +20,7 @@ import {
   carryQuote,
   continueList,
   countedOn,
+  countedWithout,
   fencedAt,
   hardBreak,
   indent,
@@ -825,7 +826,8 @@ function markerGivenUp(value: string, caret: number): MawyEdit | null {
 export function firstMarkerGone(
   root: HTMLElement,
   value: string,
-  aim: MawyAim | null
+  aim: MawyAim | null,
+  options: MarkdownOptions = {}
 ): MawyEdit | null {
   const place = placeOf(root, value, aim);
 
@@ -836,7 +838,7 @@ export function firstMarkerGone(
     !value.slice(0, startOfLine(value, place.start)).trim() &&
     !before(root, place.node, place.offset) &&
     !atomAt(root, place.node, place.offset, true)
-    ? markerGivenUp(value, place.start)
+    ? (lifted(value, place.start, options) ?? markerGivenUp(value, place.start))
     : null;
 }
 
@@ -968,7 +970,7 @@ const NESTED_OPENING = /^ +(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
  * nested lists steps an item out a level from here instead, which is also what
  * `Enter` on an empty nested item does (see `movedOut`), so the two keys leave a
  * list the way it was written into. At the outermost level there is nowhere
- * further out and the key joins as it does everywhere else.
+ * further out, and the item leaves the list instead (see `lifted`).
  */
 function outdented(value: string, caret: number, options: MarkdownOptions): MawyEdit | null {
   const lineStart = startOfLine(value, caret);
@@ -1095,6 +1097,162 @@ function keptFromEnd(was: string, at: number, now: string): number {
   return end(now) - (end(was) - at);
 }
 
+/** What carries a list item's line, its indentation, and its marker with a box. */
+const ITEM_OPENING =
+  /^((?:[ \t]*>[ \t]?)*)([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)$/;
+
+/**
+ * `Backspace` in front of the words of an item of a list that is inside no other
+ * item: the item a paragraph, its words kept, or `null` where the caret is not
+ * there.
+ *
+ * The walk took the character before the caret, which is the last of the item
+ * above, and joined the two: `- one` over `- two` became `- onetwo`, so the only
+ * way to turn an item back into words was to retype them. A word processor
+ * takes the bullet off first, and a second press joins what is left to the line
+ * above, which is what happens here: the words of the item a paragraph of their
+ * own, parted from the items either side of it by the blank lines a paragraph
+ * needs, and a second `Backspace` at its start joins it to the item above (see
+ * `joinedOnto`). A box goes with the marker. The item's other lines move back by
+ * the width of its marker, so a second paragraph of it is a paragraph and a
+ * list inside it a list. The numbers of a numbered list under it count on from
+ * the item above it, as they would in a word processor. A nested item steps out
+ * a level instead (see `outdented`).
+ */
+function lifted(value: string, caret: number, options: MarkdownOptions): MawyEdit | null {
+  const start = startOfLine(value, caret);
+  const opening = ITEM_OPENING.exec(value.slice(start, caret));
+  const stop = value.indexOf('\n', caret);
+
+  if (!opening || !value.slice(caret, stop === -1 ? value.length : stop).trim()) {
+    return null;
+  }
+
+  const [, quotes, indentation, marker] = opening;
+  const at = start + quotes.length + indentation.length;
+  const document = documentOf(value, options);
+  const blocks = [...document.root.children, ...document.footnotes];
+  const place = itemIn(blocks, at);
+
+  if (!place || itemsAt(blocks, at).length !== 1) {
+    return null;
+  }
+
+  const item = place.list.children[place.index];
+  // The items under it first, which leaves every offset above them as it was.
+  const counted = countedWithout(value, at);
+  const close = value.indexOf('\n', item.range.end);
+  const last = close === -1 ? value.length : close;
+  const body = value
+    .slice(start, last)
+    .split('\n')
+    .map((line, index) => {
+      if (index === 0) {
+        return (
+          quotes + indentation + line.slice(quotes.length + indentation.length + marker.length)
+        );
+      }
+
+      const carried = QUOTES.exec(line)?.[0] ?? '';
+      const rest = line.slice(carried.length);
+      const lead = (/^[ \t]*/.exec(rest)?.[0].length ?? 0) - indentation.length;
+
+      return lead > 0
+        ? carried +
+            rest.slice(0, indentation.length) +
+            rest.slice(indentation.length + Math.min(lead, marker.length))
+        : line;
+    })
+    .join('\n');
+  const line = (from: number) => {
+    const end = counted.indexOf('\n', from);
+
+    return counted.slice(from, end === -1 ? counted.length : end);
+  };
+  const said = (text: string) => Boolean(text.slice(QUOTES.exec(text)?.[0].length ?? 0).trim());
+  const blank = `${quotes.trimEnd()}\n`;
+  // A line of words straight under an item, or straight over one that may not
+  // interrupt a paragraph, is that item's words run on.
+  const gap = start > 0 && said(line(startOfLine(counted, start - 1))) ? blank : '';
+  let next = counted.slice(0, start) + gap + body + counted.slice(last);
+  const end = start + gap.length + body.length;
+  const caretAt = start + gap.length + quotes.length + indentation.length;
+
+  if (end < next.length) {
+    const under = line(last + 1);
+    const carried = QUOTES.exec(under)?.[0].length ?? 0;
+    const words = under.slice(carried);
+    const after = documentOf(next, options);
+    const kept =
+      ITEM_OPENS.test(words) &&
+      itemIn(
+        [...after.root.children, ...after.footnotes],
+        end + 1 + carried + (/^[ \t]*/.exec(words)?.[0].length ?? 0)
+      );
+
+    if (words.trim() && !kept) {
+      next = `${next.slice(0, end)}\n${blank.slice(0, -1)}${next.slice(end)}`;
+    }
+  }
+
+  const read = documentOf(next, options);
+
+  return itemsAt([...read.root.children, ...read.footnotes], caretAt).length
+    ? null
+    : { value: next, caret: caretAt };
+}
+
+/**
+ * A paragraph joined onto the list item above it, with the blank line under it
+ * taken out as well where that would make two lists one loose one.
+ *
+ * Between two lists of the same kind, a paragraph is what keeps them two, and
+ * the blank lines either side of it are what it needs. Joined to the item
+ * above, which is what a second `Backspace` does to an item `lifted` made a
+ * paragraph, the blank line under it was left between two items of what was
+ * now one list, and one blank line between two items is a loose list: every
+ * item a paragraph and further from the next. Taken out where what is left is
+ * a tight list, which it is only where both were, and the numbers under it
+ * counted on from the item it joined.
+ */
+function joinedOnto(edit: MawyEdit, options: MarkdownOptions): MawyEdit {
+  const { value, caret } = edit;
+  const document = documentOf(value, options);
+  const blocks = [...document.root.children, ...document.footnotes];
+  const items = itemsAt(blocks, caret);
+  const item = items[items.length - 1];
+  const place = item ? itemIn(blocks, item.range.start) : null;
+  const under = place?.list.children[place.index + 1];
+
+  if (!place?.list.loose || !under) {
+    return edit;
+  }
+
+  const close = value.indexOf('\n', item.range.end);
+  const opening = startOfLine(value, under.range.start);
+
+  if (close === -1 || close >= opening || value.slice(close, opening).replace(/[\s>]/g, '')) {
+    return edit;
+  }
+
+  const next = value.slice(0, close + 1) + value.slice(opening);
+  const read = documentOf(next, options);
+  const joined = itemIn([...read.root.children, ...read.footnotes], item.range.start);
+  const number = joined ? ordinalOf(next, joined.list.children[joined.index + 1] ?? item) : null;
+
+  if (!joined || joined.list.loose) {
+    return edit;
+  }
+
+  return {
+    value:
+      joined.list.ordered && number !== null
+        ? renumbered(next, item.range.start, number - 1)
+        : next,
+    caret
+  };
+}
+
 function deleteBefore(
   root: HTMLElement,
   value: string,
@@ -1168,8 +1326,9 @@ function deleteBefore(
       : null;
   }
 
-  // In front of a block's words, an empty item above goes on its own, and a
-  // nested item's words step out a level. See `emptyItemBeside` and `outdented`.
+  // In front of a block's words, an empty item above goes on its own, a nested
+  // item's words step out a level, and any other item's words leave the list.
+  // See `emptyItemBeside`, `outdented` and `lifted`.
   if (block && !block.matches(CLOSED) && atStartOf(block, node, offset)) {
     const item = emptyItemBeside(value, caret, true, options);
 
@@ -1177,7 +1336,7 @@ function deleteBefore(
       return itemGone(value, item, caret, true, options);
     }
 
-    const out = outdented(value, caret, options);
+    const out = outdented(value, caret, options) ?? lifted(value, caret, options);
 
     if (out) {
       return out;
@@ -1225,7 +1384,9 @@ function deleteBefore(
   // Markup written out as its characters is a block to the walk and a run of
   // the same line to the document, with nothing between the two to join.
   if (here !== there && to !== caret) {
-    return joins(here, there) && to < caret ? splice(value, to, caret, '') : null;
+    return joins(here, there) && to < caret
+      ? joinedOnto(splice(value, to, caret, ''), options)
+      : null;
   }
 
   // `deleted` for the last character of a bold word, which takes the markers
@@ -1319,7 +1480,7 @@ function deleteAfter(
 
   if (here !== there && from !== caret) {
     return joins(here, there) && from > caret
-      ? { value: value.slice(0, caret) + value.slice(from), caret }
+      ? joinedOnto({ value: value.slice(0, caret) + value.slice(from), caret }, options)
       : null;
   }
 

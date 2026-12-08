@@ -1842,7 +1842,7 @@ export const MawyEditorDocument = React.forwardRef<HTMLElement, MawyEditorDocume
 
       // See `firstMarkerGone`.
       if (event.key === 'Backspace' && element && !readOnly && !modified && !composing.current) {
-        const edit = firstMarkerGone(element, value, aim.current);
+        const edit = firstMarkerGone(element, value, aim.current, options);
 
         if (edit) {
           event.preventDefault();
