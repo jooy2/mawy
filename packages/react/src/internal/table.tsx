@@ -21,9 +21,11 @@ import {
   ClearCellsIcon,
   ColumnAfterIcon,
   ColumnBeforeIcon,
+  ColumnRemoveIcon,
   RemoveIcon,
   RowAboveIcon,
-  RowBelowIcon
+  RowBelowIcon,
+  RowRemoveIcon
 } from './icons.js';
 
 /** How many columns and rows the grid offers, the header counted as a row. */
@@ -193,7 +195,7 @@ const REMOVE_TOOLS: readonly TableTool[] = [
     label: 'tableRowRemove',
     many: 'tableRowsRemove',
     counts: 'rows',
-    icon: RemoveIcon,
+    icon: RowRemoveIcon,
     keys: 'Control+Shift+Backspace Meta+Shift+Backspace'
   },
   {
@@ -201,7 +203,7 @@ const REMOVE_TOOLS: readonly TableTool[] = [
     label: 'tableColumnRemove',
     many: 'tableColumnsRemove',
     counts: 'columns',
-    icon: RemoveIcon,
+    icon: ColumnRemoveIcon,
     keys: 'Control+Alt+Shift+Backspace Meta+Alt+Shift+Backspace'
   }
 ];

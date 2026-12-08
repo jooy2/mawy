@@ -18,6 +18,8 @@
  * the icon on a toolbar button is not part of that contract.
  */
 
+import { createLucideIcon } from 'lucide-react';
+
 export {
   ALargeSmall as FontSizeIcon,
   BetweenHorizontalEnd as RowBelowIcon,
@@ -87,3 +89,26 @@ export {
 // `ChevronDown` is already the glyph a menu opens with, and it is the one that
 // means "the next one down" here too. Named twice rather than drawn twice.
 export { ChevronDown as NextMatchIcon } from 'lucide-react';
+
+/*
+ * A row taken out of a table, and a column: the bar the glyphs for putting a row
+ * or a column in draw it with, and a cross beside it. Lucide draws the putting
+ * in and not the taking out, and the bin all three of a table's deletions were
+ * drawn with made the row, the column and the whole table one button three
+ * times over. Drawn through Lucide's own factory, so they take the same size,
+ * stroke and class as every glyph above; the bin stays the whole table's.
+ *
+ * Marked pure so that a bundle with no table bar in it, the viewer's, can leave
+ * the two calls out: a bundler keeps any call it cannot prove harmless.
+ */
+export const RowRemoveIcon = /* @__PURE__ */ createLucideIcon('mawy-row-remove', [
+  ['rect', { width: '11', height: '8', x: '2', y: '8', rx: '1', key: 'bar' }],
+  ['path', { d: 'm16 9 6 6', key: 'down' }],
+  ['path', { d: 'm22 9-6 6', key: 'up' }]
+]);
+
+export const ColumnRemoveIcon = /* @__PURE__ */ createLucideIcon('mawy-column-remove', [
+  ['rect', { width: '8', height: '11', x: '8', y: '2', rx: '1', key: 'bar' }],
+  ['path', { d: 'm9 16 6 6', key: 'down' }],
+  ['path', { d: 'm15 16-6 6', key: 'up' }]
+]);

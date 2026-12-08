@@ -5453,6 +5453,24 @@ describe('tables', () => {
     expect(bodyOf(screen).querySelector('table')).toBe(null);
   });
 
+  it('draws a different picture on each of the three buttons that delete', async () => {
+    const screen = await render(
+      <MawyEditor defaultValue={'| a | b |\n| - | - |\n| c | d |'} mode="wysiwyg" style={WIDE} />
+    );
+
+    put(bodyOf(screen), 'c', 1);
+
+    // Three bins read as one button three times, and the one that takes the
+    // whole table is the one that most wants telling apart.
+    const drawn = await vi.waitFor(() =>
+      ['Delete this row', 'Delete this column', 'Delete the table'].map(
+        (name) => page.getByRole('button', { name }).element().querySelector('svg')!.innerHTML
+      )
+    );
+
+    expect(new Set(drawn).size).toBe(3);
+  });
+
   it('aligns the column the caret is in from the bar, and shows how it is aligned', async () => {
     const onChange = vi.fn();
     const screen = await render(
