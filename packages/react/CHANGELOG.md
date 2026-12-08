@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- **A heading with every word of it selected and deleted on `wysiwyg` becomes an empty paragraph.** Only the words went, and the `#` was left as a heading with nothing in it, drawn as its characters. A selection of some of its words still edits the heading.
+
 - **A table pasted from HTML no longer cuts a cell in two at a `|` in its words.** The pipe was escaped twice, and the backslash that stood for itself left the pipe to end the cell.
 
 - **The table bar's buttons for deleting the row and the column have pictures of their own.** All three of its deletions were drawn with the same bin, so the row, the column and the whole table were one button three times over. The whole table keeps the bin, in red.

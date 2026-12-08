@@ -2769,6 +2769,61 @@ function deleted(value: string, start: number, end: number): MawyEdit {
   return replaced(value, run.start, run.end, '');
 }
 
+/** The heading a run of the document is inside, where it is inside one. */
+function headingAround(nodes: readonly MdNode[], start: number, end: number): MdNode | null {
+  for (const node of nodes) {
+    if (start < node.range.start || end > node.range.end) {
+      continue;
+    }
+
+    if (node.type === 'heading') {
+      return node;
+    }
+
+    const inside = 'children' in node ? headingAround(node.children as MdNode[], start, end) : null;
+
+    if (inside) {
+      return inside;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * A selection deleted, with the heading it took every word of taken as well.
+ *
+ * A heading's `#` is drawn as nothing, so a heading selected from its first word
+ * to its last and deleted looked as though it had gone and had not: what was
+ * left was `# `, a heading with nothing in it, which this surface draws as the
+ * characters it is written with (see `emptyBlock` in `MawyEditorDocument`). The
+ * words of a heading taken whole take its marker, as the words of a bold run
+ * taken whole take its asterisks (see `widened`), and what is left is the empty
+ * paragraph a line with nothing on it is. A single character is not a
+ * selection and is not asked about: `Backspace` after the last letter leaves
+ * the heading to be written into again.
+ */
+function cleared(value: string, start: number, end: number, options: MarkdownOptions): MawyEdit {
+  const run = widened(value, start, end);
+  const { root, footnotes } = documentOf(value, options);
+  const heading = headingAround([...root.children, ...footnotes], run.start, run.end);
+  const words = heading && 'children' in heading ? (heading.children as MdNode[]) : [];
+
+  if (
+    !heading ||
+    !words.length ||
+    run.start > words[0].range.start ||
+    run.end < words[words.length - 1].range.end
+  ) {
+    return replaced(value, run.start, run.end, '');
+  }
+
+  const next = value.slice(0, heading.range.start) + value.slice(heading.range.end);
+  const caret = heading.range.start;
+
+  return settle({ value: next, caret, betweenBlocks: startOfLine(next, caret) === caret }, options);
+}
+
 /**
  * A run replaced, with the markers it cut through kept in pairs.
  *
@@ -3358,12 +3413,12 @@ function editMade(
     case 'deleteContentBackward':
       return start === end
         ? deleteBefore(root, value, range.startContainer, range.startOffset, start, options)
-        : deleted(value, place.reached?.from ?? start, place.reached?.to ?? end);
+        : cleared(value, place.reached?.from ?? start, place.reached?.to ?? end, options);
 
     case 'deleteContentForward':
       return start === end
         ? deleteAfter(root, value, range.startContainer, range.startOffset, start, options)
-        : deleted(value, place.reached?.from ?? start, place.reached?.to ?? end);
+        : cleared(value, place.reached?.from ?? start, place.reached?.to ?? end, options);
 
     // The run is on the clipboard by the time this arrives — the browser puts
     // it there before it asks — so what is left is taking it out of the
@@ -3373,7 +3428,7 @@ function editMade(
     case 'deleteByCut':
       return start === end
         ? null
-        : deleted(value, place.reached?.from ?? start, place.reached?.to ?? end);
+        : cleared(value, place.reached?.from ?? start, place.reached?.to ?? end, options);
 
     // A word, a line, or whatever the platform means by those on the keyboard
     // in front of the reader. The browser has already worked out which

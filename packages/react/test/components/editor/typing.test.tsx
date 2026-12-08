@@ -732,6 +732,39 @@ describe('a selection', () => {
     await bold.writes('**first**\n\n- item');
   });
 
+  /**
+   * Every word of a heading selected and deleted is the heading deleted, as it
+   * is anywhere else that draws one: what is left is a line to type a paragraph
+   * on. Taking the words alone left the marker, drawn as `# ` in the paragraph
+   * the empty heading became.
+   */
+  it('takes a heading with all of its words, and leaves a paragraph', async () => {
+    const middle = await editing('para\n\n## Title\n\nafter');
+
+    select(middle.body, ['Title', 0], ['Title', 5]);
+    await settled();
+    await userEvent.keyboard('{Delete}x');
+    await middle.writes('para\n\nx\n\nafter');
+    await middle.screen.unmount();
+
+    const alone = await editing('# **Ti**tle');
+
+    select(alone.body, ['Ti', 0], ['tle', 3]);
+    await settled();
+    await userEvent.keyboard('{Backspace}');
+    await alone.writes('');
+    expect(alone.body.querySelector('h1')).toBe(null);
+    await alone.screen.unmount();
+
+    // Some of the words is an edit to the heading, which stays one.
+    const some = await editing('# Title');
+
+    select(some.body, ['Title', 1], ['Title', 5]);
+    await settled();
+    await userEvent.keyboard('{Backspace}');
+    await some.writes('# T');
+  });
+
   it('takes a table with everything else when everything is selected', async () => {
     const { body, writes } = await editing('| a |\n| - |\n| 1 |');
 
