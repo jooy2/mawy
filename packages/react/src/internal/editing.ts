@@ -19,11 +19,15 @@
 import {
   carryQuote,
   continueList,
+  countedOn,
   fencedAt,
   hardBreak,
   indent,
+  itemIn,
   keptList,
+  ordinalOf,
   removeBlock,
+  renumbered,
   runCommand,
   runTableCommand,
   tableSpanAt,
@@ -825,12 +829,270 @@ export function firstMarkerGone(
 ): MawyEdit | null {
   const place = placeOf(root, value, aim);
 
+  // Nothing drawn in front of the caret is not nothing written there: an empty
+  // item above draws no run of text either, and `Backspace` takes that item.
   return place &&
     place.start === place.end &&
+    !value.slice(0, startOfLine(value, place.start)).trim() &&
     !before(root, place.node, place.offset) &&
     !atomAt(root, place.node, place.offset, true)
     ? markerGivenUp(value, place.start)
     : null;
+}
+
+/** What a quotation writes in front of each of its lines. */
+const QUOTES = /^(?:[ \t]*>[ \t]?)*/;
+
+/**
+ * The empty list item next to the line a place is on, above it or below it, as
+ * the run of the document that taking it out takes; or `null`.
+ *
+ * An item with nothing in it has no run of text, so the walk over the runs that
+ * `Backspace` and `Delete` take their character from stepped straight over it,
+ * and over every other empty item in a row, and the key then took everything
+ * up to the words on the far side. Three empty items `Enter` had pushed a word
+ * down past went in one press, and the word's own item with them, into the end
+ * of the item above. One press takes one item now, the nearest.
+ *
+ * Next to means on the line beside, or with one blank line between: a loose
+ * list writes one between its items. Two blank lines are an empty paragraph of
+ * their own (see `blankParagraphs`), which a press takes first. The parser has
+ * the last word on whether a line that looks like an empty item is one, since
+ * inside a code block it is the characters it is.
+ */
+function emptyItemBeside(
+  value: string,
+  at: number,
+  back: boolean,
+  options: MarkdownOptions
+): { start: number; end: number; marker: number } | null {
+  let edge = back ? startOfLine(value, at) : value.indexOf('\n', at);
+
+  for (let step = 0; step < 2; step += 1) {
+    if (back ? edge === 0 : edge === -1) {
+      return null;
+    }
+
+    const start = back ? startOfLine(value, edge - 1) : edge + 1;
+    const stop = back ? edge - 1 : value.indexOf('\n', start);
+    const end = stop === -1 ? value.length : stop;
+    const text = value.slice(start, end);
+    const bare = text.slice(QUOTES.exec(text)?.[0].length ?? 0);
+
+    if (!bare.trim()) {
+      edge = back ? start : stop;
+      continue;
+    }
+
+    if (!EMPTY_ITEM.test(bare)) {
+      return null;
+    }
+
+    const marker = end - bare.trimStart().length;
+    const { root, footnotes } = documentOf(value, options);
+    const item = itemAt([...root.children, ...footnotes], marker);
+
+    if (
+      item?.type !== 'listItem' ||
+      item.range.start !== marker ||
+      (item.children as MdNode[]).length
+    ) {
+      return null;
+    }
+
+    // The line and the line ending after it, or the one before it where the
+    // item is the last line of the document.
+    return stop === -1 ? { start: start - 1, end, marker } : { start, end: stop + 1, marker };
+  }
+
+  return null;
+}
+
+/**
+ * A run of the document taken out, and the line endings either side of it
+ * brought back to one blank line where taking it out left more.
+ *
+ * An empty item with a blank line either side of it, in a loose list, leaves
+ * two blank lines in a row once it goes, which is a run neither surface writes.
+ */
+function takenOut(value: string, run: { start: number; end: number }): string {
+  const out = value.slice(0, run.start) + value.slice(run.end);
+  let from = run.start;
+  let to = run.start;
+
+  while (out[from - 1] === '\n') {
+    from -= 1;
+  }
+
+  while (out[to] === '\n') {
+    to += 1;
+  }
+
+  return to - from > 2 ? `${out.slice(0, from)}\n\n${out.slice(to)}` : out;
+}
+
+/** The list items a place is inside, outermost first. */
+function itemsAt(nodes: readonly MdNode[], at: number, found: MdNode[] = []): MdNode[] {
+  for (const node of nodes) {
+    if (at < node.range.start || at > node.range.end) {
+      continue;
+    }
+
+    if (node.type === 'listItem') {
+      found.push(node);
+    }
+
+    if ('children' in node) {
+      itemsAt(node.children as MdNode[], at, found);
+    }
+
+    return found;
+  }
+
+  return found;
+}
+
+/**
+ * An item's marker, held in by spaces, with nothing but the marker and a box
+ * between the start of the line and a place: the start of a nested item's words.
+ */
+const NESTED_OPENING = /^ +(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
+/**
+ * `Backspace` in front of the words of an item inside another item: the item a
+ * level out, its words kept, or `null` where the caret is not there.
+ *
+ * The walk took the character before the caret, which is the last of the
+ * parent item's own words, and joined the two: `- one` over `  - two` became
+ * `- onetwo`, a nested item's words run on into its parent's. Every editor with
+ * nested lists steps an item out a level from here instead, which is also what
+ * `Enter` on an empty nested item does (see `movedOut`), so the two keys leave a
+ * list the way it was written into. At the outermost level there is nowhere
+ * further out and the key joins as it does everywhere else.
+ */
+function outdented(value: string, caret: number, options: MarkdownOptions): MawyEdit | null {
+  const lineStart = startOfLine(value, caret);
+  const stop = value.indexOf('\n', caret);
+
+  if (
+    !NESTED_OPENING.test(value.slice(lineStart, caret)) ||
+    !value.slice(caret, stop === -1 ? value.length : stop).trim()
+  ) {
+    return null;
+  }
+
+  const { root, footnotes } = documentOf(value, options);
+  const items = itemsAt([...root.children, ...footnotes], caret);
+
+  if (items.length < 2 || startOfLine(value, items[items.length - 1].range.start) !== lineStart) {
+    return null;
+  }
+
+  return stepOut(value, caret, options);
+}
+
+/**
+ * The item a place is in, a level out, and the place moved with it; or `null`
+ * where what that writes is not an item the parser reads.
+ */
+function stepOut(value: string, at: number, options: MarkdownOptions): MawyEdit | null {
+  const next = indent({ value, start: at, end: at }, true);
+
+  if (next.value === value) {
+    return null;
+  }
+
+  const moved = startOfLine(next.value, next.start);
+  const item = itemAt(documentOf(next.value, options).root.children, next.start);
+
+  return item && item.range.start >= moved ? { value: next.value, caret: next.start } : null;
+}
+
+/**
+ * An empty item taken out, as `emptyItemBeside` found it, with the numbers of a
+ * numbered list under it counted down into its place. See `countedInto`.
+ *
+ * `back` is `Backspace`, whose caret is in front of the words of the item under
+ * the one taken out, and whose own number may lose a digit in front of it.
+ */
+function itemGone(
+  value: string,
+  run: { start: number; end: number; marker: number },
+  caret: number,
+  back: boolean,
+  options: MarkdownOptions
+): MawyEdit {
+  const own = /^\d{1,9}/.exec(value.slice(run.marker, run.marker + 10));
+  const out = takenOut(value, run);
+  const at = back ? caret - (value.length - out.length) : caret;
+  const stop = out.indexOf('\n', at);
+  const line = back ? startOfLine(out, at) : stop + 1;
+
+  if (!own || (!back && stop === -1)) {
+    return { value: out, caret: at };
+  }
+
+  const text = out.slice(
+    line,
+    out.indexOf('\n', line) === -1 ? out.length : out.indexOf('\n', line)
+  );
+  const counted = countedInto(
+    out,
+    line + (/^(?:[ \t]*>[ \t]?)*[ \t]*/.exec(text)?.[0].length ?? 0),
+    Number.parseInt(own[0], 10),
+    options
+  );
+
+  return { value: counted, caret: back ? keptFromEnd(out, at, counted) : at };
+}
+
+/**
+ * A numbered list with the item at `at` and those under it counted on from the
+ * item above it, as far as they counted on from `was`, which is the number of
+ * an item that is no longer there. With no item above, the list goes on
+ * starting from `was`, as it did. See `renumbered`.
+ */
+function countedInto(value: string, at: number, was: number, options: MarkdownOptions): string {
+  const document = documentOf(value, options);
+  const place = itemIn([...document.root.children, ...document.footnotes], at);
+
+  if (!place?.list.ordered) {
+    return value;
+  }
+
+  if (place.index > 0) {
+    const above = ordinalOf(value, place.list.children[place.index - 1]);
+
+    return above === null ? value : countedOn(value, place.list, place.index - 1, above, was, 0);
+  }
+
+  const own = ordinalOf(value, place.list.children[0]);
+
+  return own === was + 1
+    ? renumbered(value.slice(0, at) + was + value.slice(at + String(own).length), at, own)
+    : value;
+}
+
+/**
+ * Where a place is after an edit that left as many lines above it and the rest
+ * of its own line as they were, counted from the end of that line: a number in
+ * front of it may have lost a digit.
+ */
+function keptFromEnd(was: string, at: number, now: string): number {
+  const index = was.slice(0, at).split('\n').length - 1;
+  const end = (text: string) => {
+    let start = 0;
+
+    for (let count = 0; count < index; count += 1) {
+      start = text.indexOf('\n', start) + 1;
+    }
+
+    const stop = text.indexOf('\n', start);
+
+    return stop === -1 ? text.length : stop;
+  };
+
+  return end(now) - (end(was) - at);
 }
 
 function deleteBefore(
@@ -904,6 +1166,22 @@ function deleteBefore(
     return lines(value, above.end, empty) > 1 || betweenItems(value, empty, options)
       ? { value: value.slice(0, above.end) + value.slice(empty), caret: above.end }
       : null;
+  }
+
+  // In front of a block's words, an empty item above goes on its own, and a
+  // nested item's words step out a level. See `emptyItemBeside` and `outdented`.
+  if (block && !block.matches(CLOSED) && atStartOf(block, node, offset)) {
+    const item = emptyItemBeside(value, caret, true, options);
+
+    if (item) {
+      return itemGone(value, item, caret, true, options);
+    }
+
+    const out = outdented(value, caret, options);
+
+    if (out) {
+      return out;
+    }
   }
 
   const back = before(root, node, offset);
@@ -991,6 +1269,18 @@ function deleteAfter(
     return lines(value, empty, below.start) > 1 || betweenItems(value, empty, options)
       ? { value: value.slice(0, empty) + value.slice(below.start), caret: empty }
       : null;
+  }
+
+  // After a block's words, an empty item below goes on its own. See
+  // `emptyItemBeside`.
+  const block = blockAt(root, node);
+
+  if (block && !block.matches(CLOSED) && atEndOf(block, node, offset)) {
+    const item = emptyItemBeside(value, caret, false, options);
+
+    if (item) {
+      return itemGone(value, item, caret, false, options);
+    }
   }
 
   const ahead = after(root, node, offset);
@@ -1671,7 +1961,47 @@ export function listKept(
 ): MawyEdit {
   const next = keptList(was, at, edit, options.definitionLists ?? true);
 
-  return next ? next : edit;
+  return partedBelow(was, at, next ? next : edit, options);
+}
+
+/**
+ * Words written on the blank line between two items of a list, parted from the
+ * item under them as well as from the one above.
+ *
+ * The paragraph drawn on that line is drawn as the document the first letter
+ * will make, `- one`, the words, `- two` (see `withRoom`), and the blank line
+ * above the words is already written. Under them there was none, which is the
+ * same document for a bullet, since a bullet may interrupt a paragraph, and
+ * another one for a number other than one, which may not: `3. three` straight
+ * under the words was read as more of their paragraph, and the rest of the list
+ * was drawn as words at the end of it. Only where the parser would not read the
+ * line below as the item it was, so a bullet list is written as it was before.
+ */
+function partedBelow(was: string, at: number, edit: MawyEdit, options: MarkdownOptions): MawyEdit {
+  const { value, caret } = edit;
+  const stop = value.indexOf('\n', caret);
+
+  if (
+    stop === -1 ||
+    !value.slice(startOfLine(value, caret), stop).trim() ||
+    !betweenItems(was, at, options)
+  ) {
+    return edit;
+  }
+
+  const next = value.indexOf('\n', stop + 1);
+  const below = value.slice(stop + 1, next === -1 ? value.length : next);
+
+  if (!ITEM_OPENS.test(below)) {
+    return edit;
+  }
+
+  const marker = stop + 1 + (below.length - below.trimStart().length);
+  const item = itemAt(documentOf(value, options).root.children, marker);
+
+  return item?.range.start === marker
+    ? edit
+    : { ...edit, value: `${value.slice(0, stop)}\n${value.slice(stop)}` };
 }
 
 /** The line a place in a document is on, without its line ending. */
@@ -1767,16 +2097,7 @@ function movedOut(value: string, at: number, options: MarkdownOptions): MawyEdit
     return null;
   }
 
-  const next = indent({ value, start: at, end: at }, true);
-
-  if (next.value === value) {
-    return null;
-  }
-
-  const moved = next.start > 0 ? next.value.lastIndexOf('\n', next.start - 1) + 1 : 0;
-  const item = itemAt(documentOf(next.value, options).root.children, next.start);
-
-  return item && item.range.start >= moved ? { value: next.value, caret: next.start } : null;
+  return stepOut(value, at, options);
 }
 
 /**
@@ -3103,13 +3424,22 @@ export function blankAbove(root: HTMLElement, node: Node, offset: number): boole
  *
  * A place in the document rather than a node, so that the caret is put down
  * the way any other edit puts it, scrolled to included.
+ *
+ * Not out of the paragraph drawn between two items of a list, which is not a
+ * paragraph of the document yet: the blank line it stands on is the list's own,
+ * and the paragraph is only the shape the first letter typed there will make.
+ * Stepping down left the caret in the item below and the blank line where it
+ * was, and one blank line between two items is a loose list, so the whole list
+ * opened up to the spacing a loose one is drawn with. There the press is
+ * refused like any other second empty paragraph. See `betweenItems`.
  */
 export function stepDown(
   root: HTMLElement,
   node: Node,
   offset: number,
   value: string,
-  aim: MawyAim | null
+  aim: MawyAim | null,
+  options: MarkdownOptions = {}
 ): number | null {
   const top = topOf(root, node);
 
@@ -3117,7 +3447,13 @@ export function stepDown(
     return null;
   }
 
-  if (emptyAt(top) !== null) {
+  const empty = emptyAt(top);
+
+  if (empty !== null) {
+    if (betweenItems(value, empty, options)) {
+      return null;
+    }
+
     for (let next = top.nextElementSibling; next; next = next.nextElementSibling) {
       const place = firstPlaceIn(next);
 

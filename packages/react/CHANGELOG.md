@@ -10,7 +10,11 @@
 
 ### Fixed
 
-- **`Enter` in a numbered list counts the items under the new one on.** The new item took the next number and every item under it kept its own, so `1.`, `2.`, `3.` with an item opened after `1.` read `1.`, `2.`, `2.`, `3.` in the document. The items under it count on now, on the source and on `wysiwyg`, as far as the list was counting one at a time, and an item whose number gains a digit takes its lines along with its words. Giving the new item up counts them back.
+- **`Enter` in a numbered list counts the items under the new one on.** The new item took the next number and every item under it kept its own, so `1.`, `2.`, `3.` with an item opened after `1.` read `1.`, `2.`, `2.`, `3.` in the document. The items under it count on now, on the source and on `wysiwyg`, as far as the list was counting one at a time, and an item whose number gains a digit takes its lines along with its words. Giving the new item up counts them back, and so does taking an empty item out with `Backspace` or `Delete` on `wysiwyg`.
+
+- **`Backspace` in front of a list item on `wysiwyg` takes one empty item above it, rather than every one and the item the caret was in.** Three empty items left by `Enter` in front of `two` went in one press, with `two`'s own item, and its words ended up at the end of the item above. Each press takes the nearest empty item now, and `Delete` at the end of an item does the same below it. In front of the words of a nested item, `Backspace` steps the item out a level, as `Enter` on an empty nested item does, rather than joining its words to its parent's.
+
+- **The blank line `Enter` leaves between two items on `wysiwyg` no longer opens the list up.** A third `Enter` there, or `ArrowDown`, moved the caret into the item below and left the blank line, which made the list a loose one and drew every item further apart. `Enter` there is refused now with the notice any second empty paragraph gets, and leaving the line by any key takes it back out. In a numbered list, words typed on that line are parted from the next item by a blank line as well, because `3.` straight under a paragraph was read as more of its words.
 
 - **A heading with every word of it selected and deleted on `wysiwyg` becomes an empty paragraph.** Only the words went, and the `#` was left as a heading with nothing in it, drawn as its characters. A selection of some of its words still edits the heading.
 

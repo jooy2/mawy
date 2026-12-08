@@ -855,7 +855,14 @@ export const MawyEditorDocument = React.forwardRef<HTMLElement, MawyEditorDocume
         const collapsed = Boolean(anchor?.isCollapsed && anchor.anchorNode);
         const below =
           input.inputType === 'insertParagraph' && collapsed && anchor?.anchorNode
-            ? stepDown(element, anchor.anchorNode, anchor.anchorOffset, now.value, aim.current)
+            ? stepDown(
+                element,
+                anchor.anchorNode,
+                anchor.anchorOffset,
+                now.value,
+                aim.current,
+                now.options
+              )
             : null;
 
         if (below !== null) {

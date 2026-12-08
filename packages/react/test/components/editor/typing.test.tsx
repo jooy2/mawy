@@ -323,6 +323,114 @@ describe('Enter again', () => {
   });
 });
 
+describe('a list', () => {
+  it('takes the empty items Enter made back one at a time with Backspace', async () => {
+    const { body, writes } = await editing('- one\n- two\n- three');
+
+    put(body, 'two', 0);
+    await settled();
+    await userEvent.keyboard('{Enter}{Enter}{Enter}');
+    await writes('- one\n- \n- \n- \n- two\n- three');
+
+    // Each press takes the empty item over the caret, and the caret stays in
+    // front of the words it was in front of. It used to take every empty item
+    // and the item the caret was in, and join the words to the first.
+    await userEvent.keyboard('{Backspace}');
+    await writes('- one\n- \n- \n- two\n- three');
+    await userEvent.keyboard('{Backspace}{Backspace}');
+    await writes('- one\n- two\n- three');
+    expect(document.getSelection()?.anchorNode?.textContent).toBe('two');
+    expect(document.getSelection()?.anchorOffset).toBe(0);
+  });
+
+  it('numbers the items under one Enter pushes in, and numbers them back as it goes', async () => {
+    const { body, writes } = await editing('1. one\n2. two\n3. three');
+
+    put(body, 'two', 0);
+    await settled();
+    await userEvent.keyboard('{Enter}{Enter}');
+    await writes('1. one\n2. \n3. \n4. two\n5. three');
+
+    await userEvent.keyboard('{Backspace}{Backspace}');
+    await writes('1. one\n2. two\n3. three');
+    expect(document.getSelection()?.anchorNode?.textContent).toBe('two');
+  });
+
+  /**
+   * The empty item over the first one draws no run of text, so the key that
+   * looks for one found nothing above the caret and took it for the top of the
+   * document, where `Backspace` gives up the marker of the caret's own item.
+   */
+  it('takes the empty item Enter left over the first one, rather than the first one', async () => {
+    const { body, writes } = await editing('1. one\n2. two');
+
+    put(body, 'one', 0);
+    await settled();
+    await userEvent.keyboard('{Enter}');
+    await writes('1. \n2. one\n3. two');
+
+    await userEvent.keyboard('{Backspace}');
+    await writes('1. one\n2. two');
+  });
+
+  it('takes an empty item under the caret out with Delete', async () => {
+    const { body, writes } = await editing('- one\n- \n- \n- two');
+
+    put(body, 'one', 3);
+    await settled();
+    await userEvent.keyboard('{Delete}');
+
+    await writes('- one\n- \n- two');
+  });
+
+  it('steps a nested item out a level with Backspace in front of its words', async () => {
+    const { body, writes } = await editing('- one\n  - two\n    - deep\n- three');
+
+    put(body, 'deep', 0);
+    await settled();
+    await userEvent.keyboard('{Backspace}');
+    await writes('- one\n  - two\n  - deep\n- three');
+    await userEvent.keyboard('{Backspace}');
+    await writes('- one\n  - two\n- deep\n- three');
+  });
+
+  /**
+   * The blank line the second Enter leaves between two items of one list is
+   * not a paragraph yet: Markdown has no empty paragraph inside a list, so it
+   * is drawn only while the caret is in it. A third Enter used to take it away
+   * and leave the list loose; leaving it now takes it away and leaves the list
+   * as it was.
+   */
+  it('keeps the line the second Enter left between two items, and closes it behind the caret', async () => {
+    const { body, writes, said, onChange } = await editing('- one\n- two\n- three');
+
+    put(body, 'two', 3);
+    await settled();
+    await userEvent.keyboard('{Enter}{Enter}');
+    await writes('- one\n- two\n\n- three');
+
+    await userEvent.keyboard('{Enter}');
+    await vi.waitFor(() => expect(said()).toBe('Only one blank line in a row.'));
+    expect(onChange).toHaveBeenLastCalledWith('- one\n- two\n\n- three');
+
+    await userEvent.keyboard('{ArrowDown}');
+    await writes('- one\n- two\n- three');
+    expect(body.querySelector('li p')).toBe(null);
+  });
+
+  it('parts what is typed in that line from the number under it', async () => {
+    const { body, writes } = await editing('1. one\n2. two\n3. three');
+
+    put(body, 'two', 3);
+    await settled();
+    await userEvent.keyboard('{Enter}{Enter}x');
+
+    // Without the line between, `3.` cannot start a list under a paragraph and
+    // the item would have become words of the paragraph.
+    await writes('1. one\n2. two\n\nx\n\n3. three');
+  });
+});
+
 describe('Shift+Enter', () => {
   it('draws the line it starts, at the end of a paragraph', async () => {
     const { body, writes } = await editing('hello');
