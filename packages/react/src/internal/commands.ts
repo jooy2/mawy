@@ -10,7 +10,7 @@
  * sounds obvious and is the half people leave out.
  */
 
-import type { MdCode, MdListItem, MdNode, MdRange, MdTable } from './markdown/ast.js';
+import type { MdCode, MdList, MdListItem, MdNode, MdRange, MdTable } from './markdown/ast.js';
 import { documentOf } from './markdown/parsed.js';
 
 export interface EditState {
@@ -980,7 +980,8 @@ export function continueList(state: EditState, definitionLists = true): EditStat
     return null;
   }
 
-  const item = own ?? ownerOf(state.value, from, state.start)?.item;
+  const owner = own ? null : ownerOf(state.value, from, state.start);
+  const item = own ?? owner?.item;
 
   if (!item) {
     return null;
@@ -999,8 +1000,10 @@ export function continueList(state: EditState, definitionLists = true): EditStat
 
   if (own && !content.trim() && !rest.trim()) {
     // An empty item: the marker goes, and so does the list. See `partedFrom`
-    // for the line ending that keeps it gone.
-    const without = state.value.slice(0, from) + state.value.slice(state.start);
+    // for the line ending that keeps it gone, and `countedWithout` for the
+    // numbers under it.
+    const counted = countedWithout(state.value, from + indent.length);
+    const without = counted.slice(0, from) + counted.slice(state.start);
     const parted = partedFrom(without, from);
     const at = from + parted.length;
 
@@ -1016,12 +1019,216 @@ export function continueList(state: EditState, definitionLists = true): EditStat
     : `${indent}${marker}${space}`;
   // A checked box does not carry its tick down to the next line.
   const text = `\n${next}${task ? '[ ] ' : ''}`;
+  const value = ordinal
+    ? countedPast(state.value, (owner?.first ?? from) + indent.length, state.start)
+    : state.value;
 
   return {
-    value: state.value.slice(0, state.start) + text + state.value.slice(state.start),
+    value: value.slice(0, state.start) + text + value.slice(state.start),
     start: state.start + text.length,
     end: state.start + text.length
   };
+}
+
+/**
+ * The items under a numbered item counted one further, for `Enter` to write the
+ * next number after the line `after` is on. Read off the document before the
+ * new item is in it, because which lines are whose afterwards depends on it:
+ * see `countedOn` for a number that gains a digit. `at` is the start of the
+ * item `Enter` was pressed in. See `renumbered`.
+ */
+function countedPast(value: string, at: number, after: number): string {
+  const document = documentOf(value);
+  const place = itemIn([...document.root.children, ...document.footnotes], at);
+  const own = place?.list.ordered ? ordinalOf(value, place.list.children[place.index]) : null;
+
+  if (!place || own === null) {
+    return value;
+  }
+
+  // The lines of the item under the caret's go with the new item, whose number
+  // may be a digit longer.
+  const item = place.list.children[place.index];
+  const counted = countedOn(value, place.list, place.index, own + 1, own, 0);
+  const stop = value.indexOf('\n', after);
+  const grown = String(own + 1).length - String(own).length;
+
+  return grown > 0 && stop !== -1 && stop < item.range.end
+    ? pushedAlong(counted, stop, item.range.end, at - lineStartOf(value, at), grown)
+    : counted;
+}
+
+/**
+ * The items under the numbered item at `at` counted on from the item above it,
+ * for an item that is leaving its list: given up, taken out, or made words. The
+ * first number of what is left under it is the one it had, so a list given up
+ * in the middle goes on counting where it stopped, as it does in a word
+ * processor. Unchanged where `at` is not the start of an item of a numbered
+ * list. See `renumbered`.
+ */
+export function countedWithout(value: string, at: number): string {
+  const document = documentOf(value);
+  const place = itemIn([...document.root.children, ...document.footnotes], at);
+  const own = place?.list.ordered ? ordinalOf(value, place.list.children[place.index]) : null;
+
+  if (!place || own === null) {
+    return value;
+  }
+
+  const above = place.index > 0 ? ordinalOf(value, place.list.children[place.index - 1]) : null;
+
+  return countedOn(value, place.list, place.index, above ?? own - 1, own, 0);
+}
+
+/**
+ * A numbered list with the items after one of them counted on from it.
+ *
+ * `Enter` writes the next number on the item it starts and left every item under
+ * it as it was, so a third item pushed in after `2.` read `1.`, `2.`, `3.`, `3.`
+ * in the file. CommonMark reads only a list's first number, so the page counted
+ * right and the file did not, and a Markdown file is read as a file as often as
+ * it is drawn.
+ *
+ * `at` is the start of the item that is right, and `was` the number the item
+ * above the next one had before the edit. Each item after it is counted on only
+ * as far as it counted on before: a number that was not one more than the one
+ * above it, such as the second `1.` of a list written all in ones, is one its
+ * author chose, and it and everything under it are left as they are. Unchanged
+ * where `at` is not the start of an item of a numbered list.
+ */
+export function renumbered(value: string, at: number, was: number): string {
+  const document = documentOf(value);
+  const place = itemIn([...document.root.children, ...document.footnotes], at);
+  const now = place?.list.ordered ? ordinalOf(value, place.list.children[place.index]) : null;
+
+  return place && now !== null
+    ? countedOn(value, place.list, place.index, now, was, String(now).length - String(was).length)
+    : value;
+}
+
+/**
+ * The items of a numbered list after the one at `index` counted on from `now`,
+ * as far as they counted on from `was`. See `renumbered`.
+ *
+ * A number that gains a digit moves where the item's words start, and the lines
+ * under its first that are its own — a second paragraph, a nested list — have
+ * to move with it or they stop being inside it. `grown` is how far the item at
+ * `index` itself moved, which only the caller knows.
+ */
+export function countedOn(
+  value: string,
+  list: MdList,
+  index: number,
+  now: number,
+  was: number,
+  grown: number
+): string {
+  const changes: { item: MdListItem; number: string | null; grown: number }[] = [
+    { item: list.children[index], number: null, grown }
+  ];
+  let count = now;
+  let before = was;
+
+  for (const item of list.children.slice(index + 1)) {
+    const own = ordinalOf(value, item);
+
+    if (own !== before + 1) {
+      break;
+    }
+
+    count += 1;
+    before = own;
+    changes.push({
+      item,
+      number: String(count),
+      grown: String(count).length - String(own).length
+    });
+  }
+
+  let next = value;
+
+  // From the bottom up, so that each change leaves every offset above it as the
+  // parse said it was.
+  for (const { item, number, grown: by } of changes.reverse()) {
+    const { start, end } = item.range;
+    const first = value.indexOf('\n', start);
+
+    if (by > 0 && first !== -1 && first < end) {
+      next = pushedAlong(next, first, end, start - lineStartOf(value, start), by);
+    }
+
+    if (number !== null) {
+      const width = String(ordinalOf(value, item)).length;
+
+      next = next.slice(0, start) + number + next.slice(start + width);
+    }
+  }
+
+  return next;
+}
+
+/**
+ * The lines after the line ending at `from`, up to `to`, that are indented past
+ * `column`, moved `by` further in: the lines of an item whose words now start
+ * further along. A line with nothing in front of it is the item's words run on,
+ * which go wherever the words go, and is left where it is.
+ */
+function pushedAlong(value: string, from: number, to: number, column: number, by: number): string {
+  let next = value;
+
+  // From the bottom up, so each line moved leaves the ones above it in place.
+  for (
+    let line = to <= 0 ? -1 : value.lastIndexOf('\n', to - 1);
+    line >= from;
+    line = line <= 0 ? -1 : value.lastIndexOf('\n', line - 1)
+  ) {
+    const start = line + 1;
+    const stop = value.indexOf('\n', start);
+    const text = value.slice(start, stop === -1 ? value.length : stop);
+    const quotes = /^(?:[ \t]*>[ \t]?)*/.exec(text)?.[0].length ?? 0;
+    const lead = /^[ \t]*/.exec(text.slice(quotes))?.[0].length ?? 0;
+
+    if (text.slice(quotes).trim() && quotes + lead > column) {
+      next = next.slice(0, start + quotes) + ' '.repeat(by) + next.slice(start + quotes);
+    }
+  }
+
+  return next;
+}
+
+/** The number an item of a numbered list is written with, or `null`. */
+export function ordinalOf(value: string, item: MdListItem): number | null {
+  const own = /^\d{1,9}/.exec(value.slice(item.range.start, item.range.start + 10));
+
+  return own ? Number.parseInt(own[0], 10) : null;
+}
+
+/** The list an item starting at `at` is in, and where in it, or `null`. */
+export function itemIn(
+  nodes: readonly MdNode[],
+  at: number
+): { list: MdList; index: number } | null {
+  for (const node of nodes) {
+    if (at < node.range.start || at > node.range.end) {
+      continue;
+    }
+
+    if (node.type === 'list') {
+      const index = node.children.findIndex((item) => item.range.start === at);
+
+      if (index !== -1) {
+        return { list: node, index };
+      }
+    }
+
+    const inside = 'children' in node ? itemIn(node.children as MdNode[], at) : null;
+
+    if (inside) {
+      return inside;
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -1107,9 +1314,19 @@ export function carryQuote(state: EditState, definitionLists = true): EditState 
     const lines = item.value.split('\n');
     const before = item.value.slice(0, item.start).split('\n').length;
     const at = from + item.start + marker.length * before;
+    // Counted in the whole document, since the item was carried down or given
+    // up on its own and the items under it are on the lines after. See
+    // `countedPast` and `countedWithout`.
+    const opened = ITEM.exec(content);
+    const opening = from + marker.length + (opened?.[1].length ?? 0);
+    const counted =
+      opened && !opened[6].trim() && !rest.trim()
+        ? countedWithout(value, opening)
+        : countedPast(value, opening, start);
 
     return {
-      value: value.slice(0, from) + lines.map((line) => marker + line).join('\n') + value.slice(to),
+      value:
+        value.slice(0, from) + lines.map((line) => marker + line).join('\n') + counted.slice(to),
       start: at,
       end: at
     };

@@ -422,6 +422,12 @@ List<Object?> _edits() {
         ? null
         : <Object?>[carried.value, carried.start, carried.end];
 
+    // The same key on a quoted line, which carries a list inside the quotation
+    // on and counts its numbers on in the whole document.
+    final EditState? quoted = carryQuote(state);
+
+    out['carryQuote'] = quoted == null ? null : <Object?>[quoted.value, quoted.start, quoted.end];
+
     // The table commands answer `null` where they have nothing to act on, and
     // which states those are is as much the rule as what the others do.
     for (final MawyTableCommand command in MawyTableCommand.values) {

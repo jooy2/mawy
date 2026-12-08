@@ -29,6 +29,7 @@ import { imageUrls } from '../src/internal/markdown/images.ts';
 import { mawyHighlighter } from '../src/highlight.ts';
 import { highlightMarkdown } from '../src/internal/markdown/highlight.ts';
 import {
+  carryQuote,
   commandActive,
   continueList,
   crowdedBy,
@@ -261,6 +262,12 @@ const edits = JSON.parse(
   const outdented = indent(state, true);
 
   out.continueList = carried && [carried.value, carried.start, carried.end];
+
+  // The same key on a quoted line, which carries a list inside the quotation on
+  // and counts its numbers on in the whole document.
+  const quoted = carryQuote(state);
+
+  out.carryQuote = quoted && [quoted.value, quoted.start, quoted.end];
 
   // The table commands answer `null` where they have nothing to act on, and
   // which states those are is as much the rule as what the others do.

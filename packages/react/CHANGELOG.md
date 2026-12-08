@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- **`Enter` in a numbered list counts the items under the new one on.** The new item took the next number and every item under it kept its own, so `1.`, `2.`, `3.` with an item opened after `1.` read `1.`, `2.`, `2.`, `3.` in the document. The items under it count on now, on the source and on `wysiwyg`, as far as the list was counting one at a time, and an item whose number gains a digit takes its lines along with its words. Giving the new item up counts them back.
+
 - **A heading with every word of it selected and deleted on `wysiwyg` becomes an empty paragraph.** Only the words went, and the `#` was left as a heading with nothing in it, drawn as its characters. A selection of some of its words still edits the heading.
 
 - **A table pasted from HTML no longer cuts a cell in two at a `|` in its words.** The pipe was escaped twice, and the backslash that stood for itself left the pipe to end the cell.

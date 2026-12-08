@@ -1017,7 +1017,10 @@ EditState? continueList(EditState state, {bool definitionLists = true}) {
     return null;
   }
 
-  final RegExpMatch? item = own ?? _ownerOf(state.value, from, state.start)?.item;
+  final ({int first, RegExpMatch item})? owner = own == null
+      ? _ownerOf(state.value, from, state.start)
+      : null;
+  final RegExpMatch? item = own ?? owner?.item;
 
   if (item == null) {
     return null;
@@ -1041,8 +1044,10 @@ EditState? continueList(EditState state, {bool definitionLists = true}) {
 
   if (own != null && content.trim().isEmpty && rest.trim().isEmpty) {
     // An empty item: the marker goes, and so does the list. See [_partedFrom]
-    // for the line ending that keeps it gone.
-    final String without = state.value.substring(0, from) + state.value.substring(state.start);
+    // for the line ending that keeps it gone, and [countedWithout] for the
+    // numbers under it.
+    final String counted = countedWithout(state.value, from + indent.length);
+    final String without = counted.substring(0, from) + counted.substring(state.start);
     final String parted = _partedFrom(without, from);
     final int at = from + parted.length;
 
@@ -1054,12 +1059,213 @@ EditState? continueList(EditState state, {bool definitionLists = true}) {
       : '$indent$marker$space';
   // A checked box does not carry its tick down to the next line.
   final String text = '\n$next${task != null ? '[ ] ' : ''}';
+  final String value = ordinal != null
+      ? _countedPast(state.value, (owner?.first ?? from) + indent.length, state.start)
+      : state.value;
 
   return EditState(
-    state.value.substring(0, state.start) + text + state.value.substring(state.start),
+    value.substring(0, state.start) + text + value.substring(state.start),
     state.start + text.length,
     state.start + text.length,
   );
+}
+
+/// The items under a numbered item counted one further, for `Enter` to write
+/// the next number after the line [after] is on. Read off the document before
+/// the new item is in it, because which lines are whose afterwards depends on
+/// it: see [countedOn] for a number that gains a digit. [at] is the start of
+/// the item `Enter` was pressed in. See [renumbered].
+String _countedPast(String value, int at, int after) {
+  final MdDocument document = documentOf(value);
+  final ({MdList list, int index})? place = itemIn(<MdNode>[
+    ...document.root.children,
+    ...document.footnotes,
+  ], at);
+  final int? own = place != null && place.list.ordered
+      ? ordinalOf(value, place.list.children[place.index])
+      : null;
+
+  if (place == null || own == null) {
+    return value;
+  }
+
+  // The lines of the item under the caret's go with the new item, whose number
+  // may be a digit longer.
+  final MdListItem item = place.list.children[place.index];
+  final String counted = countedOn(value, place.list, place.index, own + 1, own, 0);
+  final int stop = value.indexOf('\n', after);
+  final int grown = '${own + 1}'.length - '$own'.length;
+
+  return grown > 0 && stop != -1 && stop < item.range.end
+      ? _pushedAlong(counted, stop, item.range.end, at - _lineStartOf(value, at), grown)
+      : counted;
+}
+
+/// The items under the numbered item at [at] counted on from the item above
+/// it, for an item that is leaving its list: given up, taken out, or made
+/// words. The first number of what is left under it is the one it had, so a
+/// list given up in the middle goes on counting where it stopped, as it does
+/// in a word processor. Unchanged where [at] is not the start of an item of a
+/// numbered list. See [renumbered].
+String countedWithout(String value, int at) {
+  final MdDocument document = documentOf(value);
+  final ({MdList list, int index})? place = itemIn(<MdNode>[
+    ...document.root.children,
+    ...document.footnotes,
+  ], at);
+  final int? own = place != null && place.list.ordered
+      ? ordinalOf(value, place.list.children[place.index])
+      : null;
+
+  if (place == null || own == null) {
+    return value;
+  }
+
+  final int? above = place.index > 0
+      ? ordinalOf(value, place.list.children[place.index - 1])
+      : null;
+
+  return countedOn(value, place.list, place.index, above ?? own - 1, own, 0);
+}
+
+/// A numbered list with the items after one of them counted on from it.
+///
+/// `Enter` writes the next number on the item it starts and left every item
+/// under it as it was, so a third item pushed in after `2.` read `1.`, `2.`,
+/// `3.`, `3.` in the file. CommonMark reads only a list's first number, so the
+/// page counted right and the file did not, and a Markdown file is read as a
+/// file as often as it is drawn.
+///
+/// [at] is the start of the item that is right, and [was] the number the item
+/// above the next one had before the edit. Each item after it is counted on
+/// only as far as it counted on before: a number that was not one more than the
+/// one above it, such as the second `1.` of a list written all in ones, is one
+/// its author chose, and it and everything under it are left as they are.
+/// Unchanged where [at] is not the start of an item of a numbered list.
+String renumbered(String value, int at, int was) {
+  final MdDocument document = documentOf(value);
+  final ({MdList list, int index})? place = itemIn(<MdNode>[
+    ...document.root.children,
+    ...document.footnotes,
+  ], at);
+  final int? now = place != null && place.list.ordered
+      ? ordinalOf(value, place.list.children[place.index])
+      : null;
+
+  return place == null || now == null
+      ? value
+      : countedOn(value, place.list, place.index, now, was, '$now'.length - '$was'.length);
+}
+
+/// The items of a numbered list after the one at [index] counted on from
+/// [now], as far as they counted on from [was]. See [renumbered].
+///
+/// A number that gains a digit moves where the item's words start, and the
+/// lines under its first that are its own — a second paragraph, a nested list
+/// — have to move with it or they stop being inside it. [grown] is how far the
+/// item at [index] itself moved, which only the caller knows.
+String countedOn(String value, MdList list, int index, int now, int was, int grown) {
+  final List<({MdListItem item, String? number, int grown})> changes =
+      <({MdListItem item, String? number, int grown})>[
+        (item: list.children[index], number: null, grown: grown),
+      ];
+  int count = now;
+  int before = was;
+
+  for (final MdListItem item in list.children.skip(index + 1)) {
+    final int? own = ordinalOf(value, item);
+
+    if (own != before + 1) {
+      break;
+    }
+
+    count += 1;
+    before = own!;
+    changes.add((item: item, number: '$count', grown: '$count'.length - '$own'.length));
+  }
+
+  String next = value;
+
+  // From the bottom up, so that each change leaves every offset above it as
+  // the parse said it was.
+  for (final ({MdListItem item, String? number, int grown}) change in changes.reversed) {
+    final int start = change.item.range.start;
+    final int end = change.item.range.end;
+    final int first = value.indexOf('\n', start);
+
+    if (change.grown > 0 && first != -1 && first < end) {
+      next = _pushedAlong(next, first, end, start - _lineStartOf(value, start), change.grown);
+    }
+
+    if (change.number != null) {
+      final int width = '${ordinalOf(value, change.item)}'.length;
+
+      next = next.substring(0, start) + change.number! + next.substring(start + width);
+    }
+  }
+
+  return next;
+}
+
+/// The lines after the line ending at [from], up to [to], that are indented
+/// past [column], moved [by] further in: the lines of an item whose words now
+/// start further along. A line with nothing in front of it is the item's words
+/// run on, which go wherever the words go, and is left where it is.
+String _pushedAlong(String value, int from, int to, int column, int by) {
+  String next = value;
+
+  // From the bottom up, so each line moved leaves the ones above it in place.
+  for (
+    int line = to <= 0 ? -1 : value.lastIndexOf('\n', to - 1);
+    line >= from;
+    line = line <= 0 ? -1 : value.lastIndexOf('\n', line - 1)
+  ) {
+    final int start = line + 1;
+    final int stop = value.indexOf('\n', start);
+    final String text = value.substring(start, stop == -1 ? value.length : stop);
+    final int quotes = RegExp(r'^(?:[ \t]*>[ \t]?)*').firstMatch(text)!.group(0)!.length;
+    final int lead = RegExp(r'^[ \t]*').firstMatch(text.substring(quotes))!.group(0)!.length;
+
+    if (text.substring(quotes).trim().isNotEmpty && quotes + lead > column) {
+      next = next.substring(0, start + quotes) + ' ' * by + next.substring(start + quotes);
+    }
+  }
+
+  return next;
+}
+
+/// The number an item of a numbered list is written with, or `null`.
+int? ordinalOf(String value, MdListItem item) {
+  final RegExpMatch? own = RegExp(
+    r'^\d{1,9}',
+  ).firstMatch(value.substring(item.range.start, math.min(value.length, item.range.start + 10)));
+
+  return own == null ? null : int.parse(own.group(0)!);
+}
+
+/// The list an item starting at [at] is in, and where in it, or `null`.
+({MdList list, int index})? itemIn(List<MdNode> nodes, int at) {
+  for (final MdNode node in nodes) {
+    if (at < node.range.start || at > node.range.end) {
+      continue;
+    }
+
+    if (node is MdList) {
+      final int index = node.children.indexWhere((MdListItem item) => item.range.start == at);
+
+      if (index != -1) {
+        return (list: node, index: index);
+      }
+    }
+
+    final ({MdList list, int index})? inside = itemIn(_blocksIn(node), at);
+
+    if (inside != null) {
+      return inside;
+    }
+  }
+
+  return null;
 }
 
 /// The line ending that has to go in front of the line a given-up marker left
@@ -1152,8 +1358,16 @@ EditState? carryQuote(EditState state, {bool definitionLists = true}) {
     final String lines = item.value.split('\n').map((String line) => marker + line).join('\n');
     final int before = item.value.substring(0, item.start).split('\n').length;
     final int at = from + item.start + marker.length * before;
+    // Counted in the whole document, since the item was carried down or given
+    // up on its own and the items under it are on the lines after. See
+    // [_countedPast] and [countedWithout].
+    final RegExpMatch? opened = _item.firstMatch(content);
+    final int opening = from + marker.length + (opened?.group(1)!.length ?? 0);
+    final String counted = opened != null && opened.group(6)!.trim().isEmpty && rest.trim().isEmpty
+        ? countedWithout(value, opening)
+        : _countedPast(value, opening, start);
 
-    return EditState(value.substring(0, from) + lines + value.substring(to), at, at);
+    return EditState(value.substring(0, from) + lines + counted.substring(to), at, at);
   }
 
   final int at = start + 1 + marker.length;

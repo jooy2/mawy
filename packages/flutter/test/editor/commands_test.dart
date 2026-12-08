@@ -9,6 +9,7 @@ import 'package:mawy/src/editor/commands.dart'
         hardBreak,
         headingActive,
         keptList,
+        renumbered,
         runTableCommand,
         steppedOver,
         tableAlignAt,
@@ -580,6 +581,48 @@ void main() {
       expect(enter('- |one\n- two'), '- \n- |one\n- two');
       expect(enter('1. |one'), '1. \n2. |one');
       expect(enter('- |'), '|');
+    });
+
+    // CommonMark reads only a list's first number, so `1.`, `2.`, `3.`, `3.` is
+    // drawn counting right and reads wrong in the file, which is read as a
+    // file as often as it is drawn.
+    test('counts the numbers under an item it writes on, as far as they counted on before', () {
+      String? both(String marked) {
+        final EditState? next = continueList(at(marked)) ?? carryQuote(at(marked));
+
+        return next == null ? null : show(next);
+      }
+
+      expect(both('1. one\n2. two|\n3. three\n4. four'), '1. one\n2. two\n3. |\n4. three\n5. four');
+      expect(both('1. one\n2. |two\n3. three'), '1. one\n2. \n3. |two\n4. three');
+      // Through the blank lines of a loose list, and inside a quotation.
+      expect(both('1. a|\n\n2. b'), '1. a\n2. |\n\n3. b');
+      expect(both('> 1. a|\n> 2. b'), '> 1. a\n> 2. |\n> 3. b');
+      // A list written all in ones is written that way on purpose.
+      expect(both('1. a|\n1. b'), '1. a\n2. |\n1. b');
+      // Another kind of list, even another delimiter, is another list.
+      expect(both('1. a|\n2) b'), '1. a\n2. |\n2) b');
+      // A number a digit longer takes the item's own lines along with its words.
+      expect(both('9. |nine\n   - inside\n10. ten'), '9. \n10. |nine\n    - inside\n11. ten');
+    });
+
+    test('counts the numbers under an item it gives up back to where it stopped', () {
+      String? both(String marked) {
+        final EditState? next = continueList(at(marked)) ?? carryQuote(at(marked));
+
+        return next == null ? null : show(next);
+      }
+
+      expect(both('1. one\n2. |\n3. two'), '1. one\n|\n2. two');
+      expect(both('1. |\n2. one'), '|\n1. one');
+      expect(both('> 1. one\n> 2. |\n> 3. two'), '> 1. one\n> |\n> 2. two');
+    });
+
+    test('counts a list on from an item of it, and leaves anything else alone', () {
+      expect(renumbered('1. a\n3. b\n4. c', 0, 2), '1. a\n2. b\n3. c');
+      expect(renumbered('- a\n- b', 0, 2), '- a\n- b');
+      // Not the start of an item.
+      expect(renumbered('1. a\n3. b', 1, 2), '1. a\n3. b');
     });
 
     test('carries a definition marker down only where the parser reads one', () {

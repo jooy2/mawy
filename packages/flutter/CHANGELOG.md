@@ -4,6 +4,10 @@
 
 ## vNext
 
+### Fixed
+
+- **`Enter` in a numbered list counts the items under the new one on.** The new item took the next number and every item under it kept its own, so `1.`, `2.`, `3.` with an item opened after `1.` read `1.`, `2.`, `2.`, `3.` in the document. The items under it count on now, as far as the list was counting one at a time, and an item whose number gains a digit takes its lines along with its words. Giving the new item up with a second `Enter` counts them back. `continueList` returns the document counted that way, for an application that calls it itself.
+
 ## 1.10.0 (2026-11-10)
 
 ### Breaking changes

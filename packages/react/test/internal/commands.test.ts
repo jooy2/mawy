@@ -8,6 +8,7 @@ import {
   headingActive,
   indent,
   keptList,
+  renumbered,
   runCommand,
   runTableCommand,
   steppedOver,
@@ -259,6 +260,52 @@ describe('line markers', () => {
     expect(enter('- one\n- two', 2)).toBe('- \n- one\n- two');
     expect(enter('1. one', 3)).toBe('1. \n2. one');
     expect(enter('- ', 2)).toBe('');
+  });
+
+  /**
+   * CommonMark reads only a list's first number, so `1.`, `2.`, `3.`, `3.` is
+   * drawn counting right and reads wrong in the file, which is read as a file
+   * as often as it is drawn. The parity check holds the Dart copy to the same.
+   */
+  it('counts the numbers under an item it writes on, as far as they counted on before', () => {
+    const enter = (marked: string) => {
+      const next = continueList(at(marked)) ?? carryQuote(at(marked));
+
+      return next && show(next);
+    };
+
+    expect(enter('1. one\n2. two|\n3. three\n4. four')).toBe(
+      '1. one\n2. two\n3. |\n4. three\n5. four'
+    );
+    expect(enter('1. one\n2. |two\n3. three')).toBe('1. one\n2. \n3. |two\n4. three');
+    // Through the blank lines of a loose list, and inside a quotation.
+    expect(enter('1. a|\n\n2. b')).toBe('1. a\n2. |\n\n3. b');
+    expect(enter('> 1. a|\n> 2. b')).toBe('> 1. a\n> 2. |\n> 3. b');
+    // A list written all in ones is written that way on purpose.
+    expect(enter('1. a|\n1. b')).toBe('1. a\n2. |\n1. b');
+    // Another kind of list, even another delimiter, is another list.
+    expect(enter('1. a|\n2) b')).toBe('1. a\n2. |\n2) b');
+    // A number a digit longer takes the item's own lines along with its words.
+    expect(enter('9. |nine\n   - inside\n10. ten')).toBe('9. \n10. |nine\n    - inside\n11. ten');
+  });
+
+  it('counts the numbers under an item it gives up back to where it stopped', () => {
+    const enter = (marked: string) => {
+      const next = continueList(at(marked)) ?? carryQuote(at(marked));
+
+      return next && show(next);
+    };
+
+    expect(enter('1. one\n2. |\n3. two')).toBe('1. one\n|\n2. two');
+    expect(enter('1. |\n2. one')).toBe('|\n1. one');
+    expect(enter('> 1. one\n> 2. |\n> 3. two')).toBe('> 1. one\n> |\n> 2. two');
+  });
+
+  it('counts a list on from an item of it, and leaves anything else alone', () => {
+    expect(renumbered('1. a\n3. b\n4. c', 0, 2)).toBe('1. a\n2. b\n3. c');
+    expect(renumbered('- a\n- b', 0, 2)).toBe('- a\n- b');
+    // Not the start of an item.
+    expect(renumbered('1. a\n3. b', 1, 2)).toBe('1. a\n3. b');
   });
 
   it('carries a definition marker down only where the parser reads one', () => {

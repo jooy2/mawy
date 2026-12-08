@@ -528,5 +528,65 @@
   "[**link**](u) and ~~gone~~",
   21,
   21
+ ],
+ [
+  "1. one\n2. two\n3. three",
+  13,
+  13
+ ],
+ [
+  "1. one\n2. two\n3. three",
+  10,
+  10
+ ],
+ [
+  "1. one\n1. two\n1. three",
+  13,
+  13
+ ],
+ [
+  "8. a\n9. b\n   - child\n10. c",
+  9,
+  9
+ ],
+ [
+  "8. a\n9. b\n   - child\n10. c",
+  8,
+  8
+ ],
+ [
+  "> 1. one\n> 2. two\n> 3. three",
+  17,
+  17
+ ],
+ [
+  "1. one\n2. two\n\n3. three\n\n4. four",
+  13,
+  13
+ ],
+ [
+  "1) one\n2) two\n3. three",
+  13,
+  13
+ ],
+ [
+  "1. one\n   more\n2. two",
+  14,
+  14
+ ],
+ [
+  "1. one\n2. two\n3. \n4. three",
+  17,
+  17
+ ],
+ [
+  "> 1. one\n> 2. \n> 3. two",
+  14,
+  14
+ ],
+ [
+  "1. \n2. one",
+  3,
+  3
  ]
 ]
