@@ -59,8 +59,8 @@ flutter pub add mawy
 
 | 가져오는 것             | gzip    |
 | ----------------------- | ------- |
-| `MawyViewer`            | 35.2 kB |
-| `MawyEditor`            | 91.9 kB |
+| `MawyViewer`            | 35.1 kB |
+| `MawyEditor`            | 91.4 kB |
 | `mawy-react/markdown`   | 12.9 kB |
 | `mawy-react/highlight`  | 2.8 kB  |
 | `mawy-react/styles.css` | 7.9 kB  |
