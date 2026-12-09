@@ -1415,29 +1415,36 @@ function renderListItem(
   tight: boolean
 ): React.ReactElement {
   const task = item.checked !== null;
+  const box = task ? (
+    <input
+      type="checkbox"
+      className="mawy-md-checkbox"
+      checked={item.checked ?? false}
+      {...taskControl(item.range.start, context)}
+      // The document is being read, not filled in. `aria-hidden` would take
+      // the state away from a screen reader entirely, so it stays in the
+      // tree and is simply not operable — except on the surface a document
+      // is being written on, where pressing it is writing the box.
+      tabIndex={-1}
+      // And a box with no name is read out as "checked, checkbox" and
+      // nothing else — the one thing worth knowing, which is what is done,
+      // is the text sitting beside it on the page. So that text is the
+      // name. An item with no text at all is the only place the fallback is
+      // reached, and there the word is all there is to say.
+      aria-label={taskName(item) || context.strings.task}
+    />
+  ) : null;
+  // In a loose list the words are a paragraph, and a box in front of a `<p>`
+  // is a line of its own above it: a list with a blank line anywhere in it drew
+  // every box on the line over its words. So the box goes inside the paragraph,
+  // in front of the words, where a tight item has it.
+  const first = item.children[0];
+  const inside = !tight && first?.type === 'paragraph' && !revealed(first, context);
 
   return (
     <li key={index} className={task ? 'mawy-md-task' : undefined} {...origin(item, context)}>
-      {task ? (
-        <input
-          type="checkbox"
-          className="mawy-md-checkbox"
-          checked={item.checked ?? false}
-          {...taskControl(item.range.start, context)}
-          // The document is being read, not filled in. `aria-hidden` would take
-          // the state away from a screen reader entirely, so it stays in the
-          // tree and is simply not operable — except on the surface a document
-          // is being written on, where pressing it is writing the box.
-          tabIndex={-1}
-          // And a box with no name is read out as "checked, checkbox" and
-          // nothing else — the one thing worth knowing, which is what is done,
-          // is the text sitting beside it on the page. So that text is the
-          // name. An item with no text at all is the only place the fallback is
-          // reached, and there the word is all there is to say.
-          aria-label={taskName(item) || context.strings.task}
-        />
-      ) : null}
-      {renderBlocks(item.children, context, tight)}
+      {inside ? null : box}
+      {renderBlocks(item.children, context, tight, inside ? box : null)}
     </li>
   );
 }
@@ -1687,11 +1694,14 @@ export function renderFootnotes(
  *   styling choice — a `<p>` here would put a task list's checkbox on the line
  *   above its own label — and it applies to this level only: a list nested
  *   inside decides its own looseness.
+ * @param lead What goes in front of the words of the first block, where that is
+ *   a paragraph: a loose task item's box. See `renderListItem`.
  */
 export function renderBlocks(
   blocks: MdBlock[],
   context: RenderContext,
-  tight = false
+  tight = false,
+  lead: React.ReactNode = null
 ): React.ReactNode {
   return blocks.map((block, index) => {
     // A block written so far as its marker and nothing else, with the caret in
@@ -1778,6 +1788,7 @@ export function renderBlocks(
           </React.Fragment>
         ) : (
           <p key={index} {...origin(block, context)}>
+            {index === 0 ? lead : null}
             {renderInline(block.children, context)}
             {spacesAfter(block.children, context)}
           </p>

@@ -433,6 +433,20 @@ describe('a list', () => {
     await ahead.writes('- onepara\n- three');
   });
 
+  it("keeps a task's box on the line of its words in a loose list", async () => {
+    const { body } = await editing('- [ ] one\n\n- [ ] two\n\n- x');
+
+    expect(body.querySelectorAll('.mawy-md-task > p')).toHaveLength(2);
+
+    for (const item of body.querySelectorAll('.mawy-md-task')) {
+      const box = item.querySelector('input')!.getBoundingClientRect();
+      const words = item.querySelector('p')!.getClientRects()[0];
+
+      expect(box.top).toBeGreaterThanOrEqual(words.top);
+      expect(box.bottom).toBeLessThanOrEqual(words.bottom);
+    }
+  });
+
   it('takes an empty item under the caret out with Delete', async () => {
     const { body, writes } = await editing('- one\n- \n- \n- two');
 

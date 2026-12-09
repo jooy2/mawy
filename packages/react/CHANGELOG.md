@@ -14,6 +14,8 @@
 
 ### Fixed
 
+- **A task's box stands on the line of its words in a loose list.** In a list with a blank line anywhere in it every item's words are a paragraph, and the box was drawn in front of that paragraph, on a line of its own, with the words under it. The box is drawn inside the paragraph now, in front of the words, as it is in a tight list.
+
 - **`Enter` in a numbered list counts the items under the new one on.** The new item took the next number and every item under it kept its own, so `1.`, `2.`, `3.` with an item opened after `1.` read `1.`, `2.`, `2.`, `3.` in the document. The items under it count on now, on the source and on `wysiwyg`, as far as the list was counting one at a time, and an item whose number gains a digit takes its lines along with its words. Giving the new item up counts them back, and so does taking an empty item out with `Backspace` or `Delete` on `wysiwyg`.
 
 - **A backtick typed straight after a code span on `wysiwyg` carries the span on, rather than drawing two backticks in it.** `` `abc` `` with `` `test` `` typed after it became `` `abc``test` ``, which is one span with two backticks in its words: Markdown has no way to write two spans side by side, because a span closes only on a run of backticks as long as the one that opened it. The backtick puts the caret back inside the span now, what is typed next is more of the same code, and the next backtick steps out again. A space or any other character between them still makes two spans. See [the document surface](https://mawy.cdget.com/guide/editor#the-document-surface).

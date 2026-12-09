@@ -166,6 +166,15 @@ describe('the document', () => {
     const loose = await render(<MawyViewer value={'- one\n\n- two'} />);
 
     expect(loose.container.querySelectorAll('.mawy-md-list li > p')).toHaveLength(2);
+
+    // A loose task item's box goes inside its paragraph, in front of the words,
+    // rather than in front of the paragraph, where it was a line of its own.
+    const tasks = await render(<MawyViewer value={'- [x] done\n\n- [ ] not\n\n  more'} />);
+
+    expect(tasks.container.querySelectorAll('.mawy-md-task > p:first-child > input')).toHaveLength(
+      2
+    );
+    expect(tasks.container.querySelectorAll('.mawy-md-task > input')).toHaveLength(0);
   });
 
   it('reads breaks and gfm the way the parse option says', async () => {
