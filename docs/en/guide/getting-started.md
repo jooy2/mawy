@@ -49,7 +49,7 @@ The one runtime dependency is [`lucide-react`](https://lucide.dev), which provid
 flutter pub add mawy
 ```
 
-The one dependency is [`lucide_icons_flutter`](https://pub.dev/packages/lucide_icons_flutter), which provides the toolbar's icons. It is the same set `lucide-react` draws, so both toolbars show the same icons. It is MIT-licensed and installs nothing else. It is also the one large item here: about 3 MB of variable font in a build, which is ordinary in an app bundle and worth checking on the web.
+The one dependency is [`lucide_icons_flutter`](https://pub.dev/packages/lucide_icons_flutter), which provides the toolbar's icons. It is the same set `lucide-react` draws, so both toolbars show the same icons. It is MIT-licensed and installs nothing else. Its fonts are the one large thing it brings, about 4 MB as installed, and a release build cuts each of them down to the glyphs drawn: about 30 KB in all for this package's icons. A debug build carries them whole.
 
 :::
 
@@ -75,7 +75,7 @@ The numbers are measured from a real bundle of the published files. They are rec
 
 ::: fw flutter
 
-An app bundle is not measured the way a page is. The one number to check here is the icon font's 3 MB, as above. The rest of this section applies to the React package only.
+An app bundle is not measured the way a page is, and the icon fonts come to about 30 KB in a release build, as above. The rest of this section applies to the React package only.
 
 :::
 

@@ -172,7 +172,7 @@ There is no table of the others' figures here. Every one of these editors is ass
 
 ::: fw flutter
 
-An app bundle is not measured the way a page is, and the editors on this page are web libraries. The React package's figures are under the React switch, and the one number to check in this package is the icon font's 3 MB, which [getting started](./guide/getting-started#bundle-size) explains.
+An app bundle is not measured the way a page is, and the editors on this page are web libraries. The React package's figures are under the React switch, and this package's icon fonts come to about 30 KB in a release build, as [getting started](./guide/getting-started#bundle-size) explains.
 
 :::
 

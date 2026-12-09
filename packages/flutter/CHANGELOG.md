@@ -4,6 +4,10 @@
 
 ## vNext
 
+### Changed
+
+- **A release build carries about 30 KB of icon fonts rather than 3.3 MB.** The icon set registers a font for each of six weights beside the regular one, and Flutter's icon tree shaker cuts down only a font the program refers to, so the six weights this package never draws went into every release build whole. The package calls `LucideIcons.forceCompileTimeTreeShaking()` now, which refers to one glyph of each and does nothing when it runs, and the example's web build went from 3.3 MB of icon fonts to 28 KB. An application has nothing to call itself; a build made with `--no-tree-shake-icons` still carries every font whole. See [bundle size](https://mawy.cdget.com/guide/getting-started#bundle-size).
+
 ## 1.11.0 (2026-12-09)
 
 ### Changed

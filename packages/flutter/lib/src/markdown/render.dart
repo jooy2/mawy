@@ -812,6 +812,16 @@ const List<double> _headingScale = <double>[1.9, 1.45, 1.2, 1.05, 1, 1];
 /// [tight] is a list that has no blank lines in it: its items' paragraphs are
 /// the words rather than a paragraph around them, so nothing is spaced.
 List<Widget> renderBlocks(List<MdBlock> blocks, MawyRenderContext context, {bool tight = false}) {
+  // Does nothing when it runs. What it does is in the build: the icon set
+  // registers a font for each of its six weights beside the regular one, and
+  // Flutter's icon tree shaker cuts down only a font the program refers to, so
+  // the six this package never draws went into every release build whole,
+  // 3.3 MB of the 3.33 MB of icon fonts in the example's web build. This refers
+  // to one glyph of each, and the same build carries 28 KB. It is here because
+  // every widget that draws a document comes through here, so no application
+  // has to know to call it from its own `main()`.
+  LucideIcons.forceCompileTimeTreeShaking();
+
   final List<Widget> out = <Widget>[];
 
   for (int index = 0; index < blocks.length; index += 1) {

@@ -113,7 +113,7 @@ flutter run
 
 ## A note on size
 
-The icon font is the one large item this package adds. The icon package ships its variable faces whole, and Flutter's icon tree-shaking removes very little from a variable font, so it adds about 3 MB to a build. That is ordinary in an app bundle, and it provides the same icons the React package draws. On the web it is 3 MB the reader downloads, and `--no-tree-shake-icons` does not help there; a web build that needs the size back should use a smaller icon source instead.
+The icon fonts are the one large thing this package brings: a regular face of about 1 MB, and one of about half a megabyte for each of six weights. This package refers to a glyph of every one of them, so that Flutter's icon tree shaker cuts each down to the glyphs drawn rather than leaving the weights it never draws whole. Measured on the example's web build, the icon fonts went from 3.3 MB to 28 KB. A debug build, and a build made with `--no-tree-shake-icons`, carries them whole.
 
 ## Related
 
