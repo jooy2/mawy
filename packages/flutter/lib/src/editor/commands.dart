@@ -193,7 +193,8 @@ String _bare(String line) {
 /// beside this has always got right.
 EditState _togglePrefix(EditState state, String kind, String prefix, {required bool blanks}) {
   bool off = false;
-  final EditState after = _mapLines(state, (List<String> lines) {
+
+  EditState write(EditState from) => _mapLines(from, (List<String> lines) {
     final List<String> content = lines.where((String line) => line.trim().isNotEmpty).toList();
     final bool on =
         content.isNotEmpty && content.every((String line) => _markers[kind]!.hasMatch(line));
@@ -225,7 +226,15 @@ EditState _togglePrefix(EditState state, String kind, String prefix, {required b
     }).toList();
   });
 
-  return off ? _setApart(state, after) : after;
+  final EditState after = write(state);
+
+  if (off) {
+    return _setApart(state, after);
+  }
+
+  return kind == _quote
+      ? after
+      : _listedUnder(state, after, (EditState joined, int? _) => write(joined));
 }
 
 /// Lines that were list items, each made a paragraph of its own.
@@ -280,14 +289,18 @@ EditState _setApart(EditState state, EditState after) {
   );
 }
 
+/// A numbered list over every line the selection touches, or off it. The items
+/// are counted from one, or from one more than the item above them where they
+/// carry a list on. See [_listedUnder].
 EditState _toggleOrdered(EditState state) {
   bool off = false;
-  final EditState after = _mapLines(state, (List<String> lines) {
+
+  EditState write(EditState from, [int first = 1]) => _mapLines(from, (List<String> lines) {
     final List<String> content = lines.where((String line) => line.trim().isNotEmpty).toList();
     final bool on =
         content.isNotEmpty &&
         content.every((String line) => _markers[_orderedList]!.hasMatch(line));
-    int number = 0;
+    int number = first - 1;
 
     off = on;
 
@@ -296,10 +309,11 @@ EditState _toggleOrdered(EditState state) {
     }
 
     return lines.map((String line) {
-      // Blank lines inside the block keep their place and do not take a number,
-      // and a blank line on its own is the first item, still to be written.
+      // Blank lines inside the block keep their place and do not take a
+      // number, and a blank line on its own is the first item, still to be
+      // written.
       if (line.trim().isEmpty) {
-        return lines.length == 1 ? '${_indentOf(line)}1. ' : line;
+        return lines.length == 1 ? '${_indentOf(line)}$first. ' : line;
       }
 
       number += 1;
@@ -308,7 +322,90 @@ EditState _toggleOrdered(EditState state) {
     }).toList();
   });
 
-  return off ? _setApart(state, after) : after;
+  final EditState after = write(state);
+
+  if (off) {
+    return _setApart(state, after);
+  }
+
+  return _listedUnder(
+    state,
+    after,
+    (EditState joined, int? above) => write(joined, (above ?? 0) + 1),
+  );
+}
+
+/// Lines just made list items, carried on from the list above them where the
+/// blank line between made the two one loose list.
+///
+/// A marker written a blank line under an item that it continues is more of
+/// that list to CommonMark, and one blank line between two of its items makes
+/// the whole list loose: every item a paragraph, further from the next, and a
+/// task's box on the line over its words. The list button on the paragraph a
+/// list was left for did that, where typing the marker there carries the list
+/// on. The blank lines go where the list above was a tight one and what is
+/// left is still one, and the lines are written again under it, so that
+/// numbers count on from the item above rather than starting over at one.
+///
+/// A list that was loose already, such as an item already in it being made a
+/// task, is the author's and is left loose.
+EditState _listedUnder(
+  EditState state,
+  EditState after,
+  EditState Function(EditState joined, int? above) write,
+) {
+  final int from = _lineRange(state.value, state.start, state.end)[0];
+  final int stop = after.value.indexOf('\n', from);
+  final String first = after.value.substring(from, stop == -1 ? after.value.length : stop);
+  final MdDocument read = documentOf(after.value);
+  final List<MdNode> blocks = <MdNode>[...read.root.children, ...read.footnotes];
+  ({MdList list, int index})? place;
+
+  // An item starts at its marker, or at the start of its line where the spaces
+  // in front of the marker are its own rather than those of an item it is in.
+  for (int at = from + _indentOf(first).length; at >= from && place == null; at -= 1) {
+    place = itemIn(blocks, at);
+  }
+
+  if (place == null || place.index == 0 || !place.list.loose) {
+    return after;
+  }
+
+  // Everything above the first line is what it was, so an offset there is the
+  // same offset in the document before the edit.
+  final MdListItem above = place.list.children[place.index - 1];
+  final int close = state.value.indexOf('\n', above.range.end);
+
+  if (close == -1 || close + 1 >= from || state.value.substring(close, from).trim().isNotEmpty) {
+    return after;
+  }
+
+  final MdDocument was = documentOf(state.value);
+  final ({MdList list, int index})? before = itemIn(<MdNode>[
+    ...was.root.children,
+    ...was.footnotes,
+  ], above.range.start);
+
+  if (before == null || before.list.loose) {
+    return after;
+  }
+
+  final int gone = from - close - 1;
+  final EditState next = write(
+    EditState(
+      state.value.substring(0, close + 1) + state.value.substring(from),
+      state.start - gone,
+      state.end - gone,
+    ),
+    place.list.ordered ? ordinalOf(after.value, above) : null,
+  );
+  final MdDocument now = documentOf(next.value);
+  final ({MdList list, int index})? joined = itemIn(<MdNode>[
+    ...now.root.children,
+    ...now.footnotes,
+  ], above.range.start);
+
+  return joined != null && !joined.list.loose ? next : after;
 }
 
 /// A heading of this depth over every line the selection touches, or off it.

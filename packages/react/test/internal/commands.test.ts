@@ -205,6 +205,39 @@ describe('line markers', () => {
   });
 
   /**
+   * A marker a blank line under an item it continues is more of that list, and
+   * the blank line makes the whole of it loose: every item a paragraph, and a
+   * task's box on the line over its words. Typing the marker there carries the
+   * list on, and the button does the same.
+   */
+  it('carries a tight list on rather than opening it up', () => {
+    expect(run('bulletList', '- [ ] one\n- [ ] two\n\n|')).toBe('- [ ] one\n- [ ] two\n- |');
+    expect(run('taskList', '- one\n\n|')).toBe('- one\n- [ ] |');
+    expect(run('bulletList', '- one\n\nt|wo')).toBe('- one\n- t|wo');
+    expect(run('bulletList', '- one\n\n\n«two\nthree»')).toBe('- one\n«- two\n- three»');
+    // Counted on from the item above, rather than from one again.
+    expect(run('orderedList', '1. one\n2. two\n\n|')).toBe('1. one\n2. two\n3. |');
+    expect(run('orderedList', '9. nine\n\n«a\nb»')).toBe('9. nine\n«10. a\n11. b»');
+    expect(run('bulletList', '  - indented\n\n  |')).toBe('  - indented\n  - |');
+    expect(run('bulletList', '- a\n  - nested\n\n  |')).toBe('- a\n  - nested\n  - |');
+  });
+
+  it('leaves a list that is another list, or loose already, as it was', () => {
+    // Not one list: another bullet, another kind, another delimiter.
+    expect(run('bulletList', '* one\n\n|')).toBe('* one\n\n- |');
+    expect(run('bulletList', '1. one\n\n|')).toBe('1. one\n\n- |');
+    expect(run('orderedList', '1) one\n\n|')).toBe('1) one\n\n1. |');
+    // Loose before the button was pressed, which is the author's to decide.
+    expect(run('bulletList', '- one\n\n- two\n\n|')).toBe('- one\n\n- two\n\n- |');
+    expect(run('taskList', '- one\n\n- t|wo')).toBe('- one\n\n- [ ] t|wo');
+    expect(run('bulletList', '- one\n\n  more\n\n|')).toBe('- one\n\n  more\n\n- |');
+    // Loose for another reason after it, so the blank line was not all of it.
+    expect(run('bulletList', '- one\n\n«a\n\nb»')).toBe('- one\n\n«- a\n\n- b»');
+    // A paragraph above, which no marker continues.
+    expect(run('bulletList', 'One.\n\n|')).toBe('One.\n\n- |');
+  });
+
+  /**
    * A blank line is a paragraph break, and what a marker on it means depends on
    * the marker. A quotation without one on it is two quotations; a list with one
    * on it is an empty item somebody has to delete.

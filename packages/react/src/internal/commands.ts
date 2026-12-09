@@ -158,36 +158,42 @@ function togglePrefix(
   blanks: boolean
 ): EditState {
   let off = false;
-  const after = mapLines(state, (lines) => {
-    const content = lines.filter((line) => line.trim());
-    const on = content.length > 0 && content.every((line) => MARKERS[kind].test(line));
+  const write = (from: EditState) =>
+    mapLines(from, (lines) => {
+      const content = lines.filter((line) => line.trim());
+      const on = content.length > 0 && content.every((line) => MARKERS[kind].test(line));
 
-    off = on;
+      off = on;
 
-    // Each item a paragraph of its own. A quotation's lines are one paragraph
-    // already, and stay one.
-    if (on) {
-      return blanks ? lines.map(bare) : paragraphs(lines.map(bare));
-    }
-
-    return lines.map((line) => {
-      if (!line.trim()) {
-        // A line of its own is where the caret is, and a marker is what was
-        // asked for there — the empty item or quotation the next words go in.
-        // Among other lines it is the marker without the space after it, there
-        // being nothing for the space to be in front of.
-        return lines.length === 1
-          ? indentOf(line) + prefix
-          : blanks
-            ? indentOf(line) + prefix.trimEnd()
-            : line;
+      // Each item a paragraph of its own. A quotation's lines are one paragraph
+      // already, and stay one.
+      if (on) {
+        return blanks ? lines.map(bare) : paragraphs(lines.map(bare));
       }
 
-      return indentOf(line) + prefix + bare(line).trimStart();
-    });
-  });
+      return lines.map((line) => {
+        if (!line.trim()) {
+          // A line of its own is where the caret is, and a marker is what was
+          // asked for there — the empty item or quotation the next words go in.
+          // Among other lines it is the marker without the space after it, there
+          // being nothing for the space to be in front of.
+          return lines.length === 1
+            ? indentOf(line) + prefix
+            : blanks
+              ? indentOf(line) + prefix.trimEnd()
+              : line;
+        }
 
-  return off ? setApart(state, after) : after;
+        return indentOf(line) + prefix + bare(line).trimStart();
+      });
+    });
+  const after = write(state);
+
+  if (off) {
+    return setApart(state, after);
+  }
+
+  return kind === 'quote' ? after : listedUnder(state, after, write);
 }
 
 /**
@@ -245,33 +251,114 @@ function setApart(state: EditState, after: EditState): EditState {
   };
 }
 
+/**
+ * A numbered list over every line the selection touches, or off it. The items
+ * are counted from one, or from one more than the item above them where they
+ * carry a list on. See `listedUnder`.
+ */
 function toggleOrdered(state: EditState): EditState {
   let off = false;
-  const after = mapLines(state, (lines) => {
-    const content = lines.filter((line) => line.trim());
-    const on = content.length > 0 && content.every((line) => MARKERS.orderedList.test(line));
-    let number = 0;
+  const write = (from: EditState, first = 1) =>
+    mapLines(from, (lines) => {
+      const content = lines.filter((line) => line.trim());
+      const on = content.length > 0 && content.every((line) => MARKERS.orderedList.test(line));
+      let number = first - 1;
 
-    off = on;
+      off = on;
 
-    if (on) {
-      return paragraphs(lines.map(bare));
-    }
-
-    return lines.map((line) => {
-      // Blank lines inside the block keep their place and do not take a number,
-      // and a blank line on its own is the first item, still to be written.
-      if (!line.trim()) {
-        return lines.length === 1 ? `${indentOf(line)}1. ` : line;
+      if (on) {
+        return paragraphs(lines.map(bare));
       }
 
-      number += 1;
+      return lines.map((line) => {
+        // Blank lines inside the block keep their place and do not take a
+        // number, and a blank line on its own is the first item, still to be
+        // written.
+        if (!line.trim()) {
+          return lines.length === 1 ? `${indentOf(line)}${first}. ` : line;
+        }
 
-      return `${indentOf(line)}${number}. ${bare(line).trimStart()}`;
+        number += 1;
+
+        return `${indentOf(line)}${number}. ${bare(line).trimStart()}`;
+      });
     });
-  });
+  const after = write(state);
 
-  return off ? setApart(state, after) : after;
+  if (off) {
+    return setApart(state, after);
+  }
+
+  return listedUnder(state, after, (joined, above) => write(joined, (above ?? 0) + 1));
+}
+
+/**
+ * Lines just made list items, carried on from the list above them where the
+ * blank line between made the two one loose list.
+ *
+ * A marker written a blank line under an item that it continues is more of
+ * that list to CommonMark, and one blank line between two of its items makes
+ * the whole list loose: every item a paragraph, further from the next, and a
+ * task's box on the line over its words. The list button on the paragraph a
+ * list was left for did that, where typing the marker there carries the list
+ * on. The blank lines go where the list above was a tight one and what is left
+ * is still one, and the lines are written again under it, so that numbers
+ * count on from the item above rather than starting over at one.
+ *
+ * A list that was loose already, such as an item already in it being made a
+ * task, is the author's and is left loose.
+ */
+function listedUnder(
+  state: EditState,
+  after: EditState,
+  write: (joined: EditState, above: number | null) => EditState
+): EditState {
+  const [from] = lineRange(state.value, state.start, state.end);
+  const stop = after.value.indexOf('\n', from);
+  const first = after.value.slice(from, stop === -1 ? after.value.length : stop);
+  const read = documentOf(after.value);
+  const blocks = [...read.root.children, ...read.footnotes];
+  let place: { list: MdList; index: number } | null = null;
+
+  // An item starts at its marker, or at the start of its line where the spaces
+  // in front of the marker are its own rather than those of an item it is in.
+  for (let at = from + indentOf(first).length; at >= from && !place; at -= 1) {
+    place = itemIn(blocks, at);
+  }
+
+  if (!place || place.index === 0 || !place.list.loose) {
+    return after;
+  }
+
+  // Everything above the first line is what it was, so an offset there is the
+  // same offset in the document before the edit.
+  const above = place.list.children[place.index - 1];
+  const close = state.value.indexOf('\n', above.range.end);
+
+  if (close === -1 || close + 1 >= from || state.value.slice(close, from).trim()) {
+    return after;
+  }
+
+  const was = documentOf(state.value);
+  const before = itemIn([...was.root.children, ...was.footnotes], above.range.start);
+
+  if (!before || before.list.loose) {
+    return after;
+  }
+
+  const gone = from - close - 1;
+  const next = write(
+    {
+      value: state.value.slice(0, close + 1) + state.value.slice(from),
+      start: state.start - gone,
+      end: state.end - gone
+    },
+    place.list.ordered ? ordinalOf(after.value, above) : null
+  );
+  const now = documentOf(next.value);
+  const joined = itemIn([...now.root.children, ...now.footnotes], above.range.start);
+
+  return joined && !joined.list.loose ? next : after;
 }
 
 /**

@@ -433,6 +433,22 @@ describe('a list', () => {
     await ahead.writes('- onepara\n- three');
   });
 
+  /**
+   * The list key on the paragraph under a list wrote its marker a blank line
+   * below the list, which CommonMark reads as more of the same list, and a
+   * loose one: every item a paragraph, and a task's box on a line of its own
+   * over the words. Typing the marker there carries the list on, and the key
+   * does the same now.
+   */
+  it('carries a list on with the list key, as typing the marker does', async () => {
+    const { body, writes } = await editing('- [ ] one\n- [ ] two');
+
+    put(body, 'two', 3);
+    await settled();
+    await userEvent.keyboard('{Enter}{Enter}{ControlOrMeta>}{Shift>}8{/Shift}{/ControlOrMeta}x');
+    await writes('- [ ] one\n- [ ] two\n- x');
+  });
+
   it("keeps a task's box on the line of its words in a loose list", async () => {
     const { body } = await editing('- [ ] one\n\n- [ ] two\n\n- x');
 
