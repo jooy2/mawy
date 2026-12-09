@@ -2452,6 +2452,12 @@ class _StatusState extends State<_Status> {
   String? _counted;
   Timer? _waiting;
 
+  /// The widest each count has been, and how wide that is, for the words and
+  /// the type in [_measuredFor]. See [_least].
+  final Map<MawyEditorStatusItem, ({String text, double width})> _widest =
+      <MawyEditorStatusItem, ({String text, double width})>{};
+  Object? _measuredFor;
+
   void _count(String text) {
     final List<MawyEditorStatusItem> items = widget.items;
 
@@ -2499,6 +2505,9 @@ class _StatusState extends State<_Status> {
     super.dispose();
   }
 
+  /// A byte count, to the same number of places whether or not it comes out
+  /// round, which is what the React package writes too: a size that dropped a
+  /// place was a cell that changed width on a key that changed nothing else.
   static String _size(int bytes) {
     if (bytes < 1024) {
       return '$bytes B';
@@ -2507,8 +2516,65 @@ class _StatusState extends State<_Status> {
     final double kilobytes = bytes / 1024;
 
     return kilobytes < 1024
-        ? '${(kilobytes * 10).round() / 10} KB'
-        : '${(kilobytes / 1024 * 100).round() / 100} MB';
+        ? '${kilobytes.toStringAsFixed(1)} KB'
+        : '${(kilobytes / 1024).toStringAsFixed(2)} MB';
+  }
+
+  static const StrutStyle _strut = StrutStyle(
+    fontSize: 12,
+    height: 1.35,
+    forceStrutHeight: true,
+    leadingDistribution: TextLeadingDistribution.even,
+  );
+
+  /// How wide a count's cell is drawn: as wide as the widest it has been.
+  ///
+  /// The figures are all one width, so a count changes width only when it
+  /// gains or loses a digit, and then every cell before it on the bar moved:
+  /// `99` to `100` and back, typed and deleted, shuffled the bar on each key.
+  /// The widest is measured in the same type the cell is drawn in, and the
+  /// cell is held open to it. It grows and is never given back, so the bar
+  /// moves once when a count reaches a new digit and then stays; in other
+  /// words, or other type, it is measured again from nothing.
+  double _least(MawyEditorStatusItem item, String text, TextStyle style, BuildContext context) {
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    final Locale? locale = Localizations.maybeLocaleOf(context);
+    final MawyStrings strings = widget.strings;
+    // A record, so compared by what is in it.
+    final Object measuredFor = (
+      style,
+      scaler,
+      locale,
+      strings.statusLines,
+      strings.statusWords,
+      strings.statusCharacters,
+    );
+
+    if (measuredFor != _measuredFor) {
+      _widest.clear();
+      _measuredFor = measuredFor;
+    }
+
+    final ({String text, double width})? widest = _widest[item];
+
+    if (widest != null && widest.text.length >= text.length) {
+      return widest.width;
+    }
+
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+      strutStyle: _strut,
+      locale: locale,
+      maxLines: 1,
+    )..layout();
+    final double width = math.max(painter.width, widest?.width ?? 0);
+
+    painter.dispose();
+    _widest[item] = (text: text, width: width);
+
+    return width;
   }
 
   @override
@@ -2518,28 +2584,79 @@ class _StatusState extends State<_Status> {
     final MawyTokens tokens = widget.tokens;
     final ({int lines, int words, int characters, int bytes}) counts = _counts!;
     final MawyCaretAt at = caretAt(state.value, state.start, state.end);
-    final List<String> cells = <String>[];
+    final TextStyle style = DefaultTextStyle.of(context).style.merge(
+      TextStyle(
+        color: tokens.foregroundSubtle,
+        fontSize: 12,
+        height: 1.35,
+        fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+      ),
+    );
+
+    Widget cell(String text, [MawyEditorStatusItem? count]) {
+      final Widget drawn = Text(
+        text,
+        textAlign: TextAlign.end,
+        strutStyle: _strut,
+        style: style,
+        maxLines: 1,
+      );
+
+      return count == null
+          ? drawn
+          : ConstrainedBox(
+              constraints: BoxConstraints(minWidth: _least(count, text, style, context)),
+              child: drawn,
+            );
+    }
+
+    // The caret's place at the start of the bar and everything else at the
+    // end, where a cell that changes width moves nothing but the cells before
+    // it on its own side: with the place first and the counts after it, the
+    // column going from `9` to `10` moved every count along with it, and so
+    // did a selection's count coming and going. A bar too narrow for both
+    // wraps the counts under each other at the end, and the place stays on the
+    // first line. The React package lays its bar out the same way.
+    final List<Widget> start = <Widget>[];
+    final List<Widget> end = <Widget>[];
 
     for (final MawyEditorStatusItem item in widget.items) {
       switch (item) {
         case MawyEditorStatusItem.position:
-          cells.add(
-            strings.statusPosition.replaceAll('%L', '${at.line}').replaceAll('%C', '${at.column}'),
+          start.add(
+            cell(
+              strings.statusPosition
+                  .replaceAll('%L', '${at.line}')
+                  .replaceAll('%C', '${at.column}'),
+            ),
           );
         case MawyEditorStatusItem.selection:
           if (at.selected > 0) {
-            cells.add(strings.statusSelected.replaceAll('%N', '${at.selected}'));
+            end.add(cell(strings.statusSelected.replaceAll('%N', '${at.selected}')));
           }
         case MawyEditorStatusItem.lines:
-          cells.add('${counts.lines} ${strings.statusLines}');
+          end.add(cell('${counts.lines} ${strings.statusLines}', item));
         case MawyEditorStatusItem.words:
-          cells.add('${counts.words} ${strings.statusWords}');
+          end.add(cell('${counts.words} ${strings.statusWords}', item));
         case MawyEditorStatusItem.characters:
-          cells.add('${counts.characters} ${strings.statusCharacters}');
+          end.add(cell('${counts.characters} ${strings.statusCharacters}', item));
         case MawyEditorStatusItem.size:
-          cells.add(_size(counts.bytes));
+          end.add(cell(_size(counts.bytes), item));
       }
     }
+
+    // Down the middle of the row, and every cell on the same line as every
+    // other. Both halves of that are needed: a forced strut makes every cell
+    // the same height, and even leading puts the baseline in the same place
+    // inside it whichever font the cell was drawn from — which is what the
+    // size, the one cell with no Hangul in it, did not have.
+    Widget group(List<Widget> cells, WrapAlignment alignment) => Wrap(
+      alignment: alignment,
+      spacing: 14,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: cells,
+    );
 
     return Semantics(
       container: true,
@@ -2550,32 +2667,12 @@ class _StatusState extends State<_Status> {
           color: tokens.chrome,
           border: Border(top: BorderSide(color: tokens.border)),
         ),
-        child: Wrap(
-          spacing: 14,
-          runSpacing: 4,
-          // Down the middle of the row, and every cell on the same line as every
-          // other. Both halves of that are needed: a forced strut makes every
-          // cell the same height, and even leading puts the baseline in the same
-          // place inside it whichever font the cell was drawn from — which is
-          // what the size, the one cell with no Hangul in it, did not have.
-          crossAxisAlignment: WrapCrossAlignment.center,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            for (final String cell in cells)
-              Text(
-                cell,
-                strutStyle: const StrutStyle(
-                  fontSize: 12,
-                  height: 1.35,
-                  forceStrutHeight: true,
-                  leadingDistribution: TextLeadingDistribution.even,
-                ),
-                style: TextStyle(
-                  color: tokens.foregroundSubtle,
-                  fontSize: 12,
-                  height: 1.35,
-                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-                ),
-              ),
+            if (start.isNotEmpty) group(start, WrapAlignment.start),
+            if (start.isNotEmpty && end.isNotEmpty) const SizedBox(width: 14),
+            if (end.isNotEmpty) Expanded(child: group(end, WrapAlignment.end)),
           ],
         ),
       ),

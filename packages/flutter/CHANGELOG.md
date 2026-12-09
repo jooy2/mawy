@@ -4,6 +4,10 @@
 
 ## vNext
 
+### Changed
+
+- **The status bar puts the caret's place at its start and the counts at its end, and keeps them still.** The place came first and every count after it, so the column going from 9 to 10, or a selection's count coming and going, moved every cell after it. The place is at the start of the bar now and the rest at the end, in the order `status` gives them, where a cell that changes width moves only the cells on its own side. A count is drawn as wide as the widest it has been, so typing and deleting across 99 and 100 moves the bar once rather than on every key, and a size in megabytes is written to two places whether or not it comes out round, `1.50 MB` where it was `1.5 MB`.
+
 ### Fixed
 
 - **`Enter` in a numbered list counts the items under the new one on.** The new item took the next number and every item under it kept its own, so `1.`, `2.`, `3.` with an item opened after `1.` read `1.`, `2.`, `2.`, `3.` in the document. The items under it count on now, as far as the list was counting one at a time, and an item whose number gains a digit takes its lines along with its words. Giving the new item up with a second `Enter` counts them back. `continueList` returns the document counted that way, for an application that calls it itself.

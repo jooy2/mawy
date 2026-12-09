@@ -33,7 +33,7 @@ enum MawyEditorStatusItem { position, selection, lines, words, characters, size 
 type MawyEditorStatusOption = boolean | readonly MawyEditorStatusItem[];
 ```
 
-`true` is everything on the list above; `false` is no status bar at all; an array is exactly those counts, in that order.
+`true` is everything on the list above; `false` is no status bar at all; an array is exactly those counts, in that order, with `'position'` at the start of the bar and the rest at its end.
 
 :::
 

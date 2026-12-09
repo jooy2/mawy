@@ -33,7 +33,7 @@ enum MawyEditorStatusItem { position, selection, lines, words, characters, size 
 type MawyEditorStatusOption = boolean | readonly MawyEditorStatusItem[];
 ```
 
-`true`는 위 목록 전부, `false`는 상태 표시줄 없음, 배열은 딱 그 항목을 딱 그 순서로 뜻합니다.
+`true`는 위 목록 전부, `false`는 상태 표시줄 없음, 배열은 딱 그 항목을 딱 그 순서로 뜻합니다. `'position'`은 표시줄 앞쪽 끝에, 나머지는 뒤쪽 끝에 놓입니다.
 
 :::
 

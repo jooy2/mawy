@@ -2981,12 +2981,17 @@
 /* The line height is written down rather than inherited, and that is the whole
  * of what makes this bar the height it is: `.mawy-root` sets 1.5 for prose, and
  * a strip of counts under an editor is not prose. It is the number the Flutter
- * package's row is drawn at, so the two bars are one bar. */
+ * package's row is drawn at, so the two bars are one bar.
+ *
+ * The caret's place is at the start and the counts at the end, in two groups,
+ * so that a cell changing width moves only the cells on its own side of it: in
+ * one row from the start, the column gaining a digit moved every count after
+ * it. A bar too narrow for both wraps the counts under each other at the end,
+ * and the place stays on the first line. */
 .mawy-root .mawy-status {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px 14px;
   margin: 0;
   padding: 6px 12px;
@@ -2998,8 +3003,42 @@
   font-variant-numeric: tabular-nums;
 }
 
+.mawy-root .mawy-status-start,
+.mawy-root .mawy-status-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.mawy-root .mawy-status-start {
+  flex: none;
+}
+
+.mawy-root .mawy-status-end {
+  flex: 1 1 0;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
 .mawy-root .mawy-status-cell {
   white-space: nowrap;
+}
+
+/* A count and, in the same place and unseen, the widest it has been, which
+ * holds the cell open to that width. See `widest` in `MawyEditorStatus`. */
+.mawy-root .mawy-status-count {
+  display: inline-grid;
+  justify-items: end;
+}
+
+.mawy-root .mawy-status-count::before,
+.mawy-root .mawy-status-count > span {
+  grid-area: 1 / 1;
+}
+
+.mawy-root .mawy-status-count::before {
+  content: attr(data-mawy-widest);
+  visibility: hidden;
 }
 
 @media (max-width: 640px) {

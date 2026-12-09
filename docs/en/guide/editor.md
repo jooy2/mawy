@@ -659,6 +659,8 @@ One thing does not move. The status line is the bottom edge of the editor either
 
 Pick from `'position'`, `'selection'`, `'lines'`, `'words'`, `'characters'` and `'size'`, or pass `false` for none.
 
+**The caret's place is at the start of the bar, and everything else is at its end**, in the order it was asked for. A cell that changes width moves only the cells on its own side, so the column going from 9 to 10 moves no count, and a selection's count comes and goes without moving the others. A count is drawn as wide as the widest it has been, so typing and deleting across 99 and 100 moves the bar once rather than on every key, and a size is written to the same number of places, `2.0 KB`, whether or not it comes out round. A bar too narrow for both wraps the counts at the end and keeps the place on the first line.
+
 Two of those are worth explaining. **Characters** are code points, so an emoji counts as one. **Words** add every Han, hiragana and katakana character to the space-separated count, because those languages are written without spaces and a whitespace split would call a page of them one word. Korean is spaced, so an eojeol counts as one word. **Size** is UTF-8 bytes, which is the size of the file on disk and differs from the character count as soon as anything is not ASCII.
 
 ## The language of the interface

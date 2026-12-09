@@ -2311,6 +2311,66 @@ describe('the status bar', () => {
     await expect.element(screen.getByText('Ln 2, Col 2')).toBeInTheDocument();
   });
 
+  it("puts the caret's place at the start and the counts at the end", async () => {
+    const screen = await render(
+      <MawyEditor defaultValue={'one two'} modes={['plain']} style={WIDE} />
+    );
+    const status = screen.container.querySelector('.mawy-status') as HTMLElement;
+    const cells = [...status.querySelectorAll('.mawy-status-cell')];
+    const bar = status.getBoundingClientRect();
+
+    expect(cells[0].textContent).toBe('Ln 1, Col 1');
+    expect(cells[0].getBoundingClientRect().left - bar.left).toBeLessThan(16);
+    expect(bar.right - cells[cells.length - 1].getBoundingClientRect().right).toBeLessThan(16);
+    expect(cells[cells.length - 1].textContent).toBe('7 B');
+  });
+
+  /**
+   * Every cell beside a count moved when the count gained a digit, and moved
+   * back when it lost it, so typing and deleting across `9` and `10` shuffled
+   * the bar on every key. A count keeps the width of the widest it has been.
+   */
+  it('keeps a count as wide as it has been, and a selection from moving the rest', async () => {
+    const screen = await render(
+      <MawyEditor defaultValue={'123456789'} modes={['plain']} style={WIDE} />
+    );
+    const status = screen.container.querySelector('.mawy-status') as HTMLElement;
+    const words = () =>
+      [...status.querySelectorAll('.mawy-status-cell')]
+        .find((cell) => cell.textContent?.endsWith('words'))!
+        .getBoundingClientRect().left;
+    const input = sourceOf(screen);
+    const before = words();
+
+    input.focus();
+    input.setSelectionRange(9, 9);
+    await userEvent.keyboard('0');
+    await vi.waitFor(() => expect(status.textContent).toContain('10 characters'));
+
+    const grown = words();
+
+    expect(grown).toBeLessThan(before);
+
+    await userEvent.keyboard('{Backspace}');
+    await vi.waitFor(() => expect(status.textContent).toContain('9 characters'));
+    expect(words()).toBe(grown);
+
+    // A selection's count comes in at the start of the counts, which are held
+    // at the end, so nothing else moves.
+    input.setSelectionRange(0, 4);
+    input.dispatchEvent(new Event('select', { bubbles: true }));
+    await vi.waitFor(() => expect(status.textContent).toContain('4 selected'));
+    expect(words()).toBe(grown);
+  });
+
+  it('writes a size to the same number of places whether or not it is round', async () => {
+    const screen = await render(
+      <MawyEditor defaultValue={'a'.repeat(2048)} modes={['plain']} status={['size']} />
+    );
+
+    expect(screen.container.querySelector('.mawy-status')?.textContent).toContain('2.0 KB');
+  });
+
   it('is left out when it was turned off', async () => {
     const screen = await render(<MawyEditor defaultValue="a" modes={['plain']} status={false} />);
 

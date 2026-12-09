@@ -1324,6 +1324,88 @@ void main() {
       expect(text, contains('13 characters'));
     });
 
+    testWidgets("puts the caret's place at the start and the counts at the end", (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          const MawyEditor(
+            defaultValue: 'one two',
+            defaultMode: MawyEditorMode.plain,
+            status: kMawyEditorStatus,
+          ),
+        ),
+      );
+
+      final Rect editor = tester.getRect(find.byType(MawyEditor));
+
+      final Finder place = find.textContaining(RegExp(r'^Ln 1, Col \d+$'));
+
+      expect(tester.getRect(place).left - editor.left, lessThan(16));
+      expect(editor.right - tester.getRect(find.text('7 B')).right, lessThan(16));
+    });
+
+    /// Every cell beside a count moved when the count gained a digit, and moved
+    /// back when it lost it, so typing and deleting across `9` and `10`
+    /// shuffled the bar on every key. A count keeps the width of the widest it
+    /// has been, and a selection's count comes in without moving the rest.
+    testWidgets('keeps a count as wide as it has been', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        host(
+          const MawyEditor(
+            defaultValue: '123456789',
+            defaultMode: MawyEditorMode.plain,
+            status: kMawyEditorStatus,
+          ),
+        ),
+      );
+
+      double words() => tester.getRect(find.textContaining(RegExp(r'^\d+ words$'))).left;
+      final EditableText field = tester.widget(_sourceField);
+      final double before = words();
+
+      field.controller.value = const TextEditingValue(
+        text: '1234567890',
+        selection: TextSelection.collapsed(offset: 10),
+      );
+      await tester.pumpAndSettle();
+
+      final double grown = words();
+
+      expect(grown, lessThan(before));
+
+      field.controller.value = const TextEditingValue(
+        text: '123456789',
+        selection: TextSelection.collapsed(offset: 9),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('9 characters'), findsOneWidget);
+      expect(words(), grown);
+
+      field.controller.selection = const TextSelection(baseOffset: 0, extentOffset: 4);
+      await tester.pumpAndSettle();
+
+      expect(find.text('4 selected'), findsOneWidget);
+      expect(words(), grown);
+    });
+
+    testWidgets('writes a size to the same number of places whether or not it is round', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        host(
+          MawyEditor(
+            defaultValue: 'a' * 2048,
+            defaultMode: MawyEditorMode.plain,
+            status: const <MawyEditorStatusItem>[MawyEditorStatusItem.size],
+          ),
+        ),
+      );
+
+      expect(find.text('2.0 KB'), findsOneWidget);
+    });
+
     testWidgets('is not drawn when nothing was asked for', (WidgetTester tester) async {
       await tester.pumpWidget(
         host(const MawyEditor(defaultValue: 'one', status: <MawyEditorStatusItem>[])),
