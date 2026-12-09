@@ -44,7 +44,16 @@ something to read before starting rather than a job waiting for somebody.
 
 ## Confirmed
 
-Nothing confirmed is waiting. The last finding here was that nothing could be
+One thing is waiting, and it waits on another package:
+
+- **The link icons written out in the React package.** `LinkIcon` and
+  `UnlinkIcon` in `packages/react/src/internal/icons.tsx` are Lucide 1.81's
+  drawings, because `lucide_icons_flutter` 4.0.5 carries 1.81 and
+  `lucide-react` 1.89 draws a new chain. Once the Flutter icon set carries
+  the new one, both go back to being imported from `lucide-react` and the
+  copies go.
+
+Nothing else confirmed is waiting. The last finding here was that nothing could be
 typed after a divider that ends a document on `wysiwyg`, and a press below a
 divider, a code block or drawn HTML that ends a document opens a paragraph
 under it now.

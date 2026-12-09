@@ -60,7 +60,7 @@ The one dependency is [`lucide_icons_flutter`](https://pub.dev/packages/lucide_i
 | What you import         | Gzipped |
 | ----------------------- | ------- |
 | `MawyViewer`            | 35.1 kB |
-| `MawyEditor`            | 91.4 kB |
+| `MawyEditor`            | 91.5 kB |
 | `mawy-react/markdown`   | 12.9 kB |
 | `mawy-react/highlight`  | 2.8 kB  |
 | `mawy-react/styles.css` | 7.9 kB  |

@@ -4,6 +4,10 @@
 
 ## vNext
 
+### Fixed
+
+- **The link button and the button that takes a link off draw the same chain as the Flutter package's.** `lucide-react` 1.89, which 1.11.0 moved to, draws a new chain, and the Flutter package's icon set still carries Lucide 1.81, so the two toolbars had two different links on them. The 1.81 drawings are written into this package until the Flutter icon set carries the new one, and the `<svg>` has the class it had before 1.11.0.
+
 ## 1.11.0 (2026-12-09)
 
 ### Added

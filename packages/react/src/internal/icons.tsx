@@ -40,7 +40,6 @@ export {
   Heading as HeadingIcon,
   Image as ImageIcon,
   Italic as ItalicIcon,
-  Link as LinkIcon,
   List as BulletListIcon,
   ListChecks as TaskListIcon,
   ListOrdered as OrderedListIcon,
@@ -75,7 +74,6 @@ export {
   Regex as RegexIcon,
   Eraser as ClearCellsIcon,
   ExternalLink as OpenLinkIcon,
-  Unlink as UnlinkIcon,
   TextAlignCenter as AlignCenterIcon,
   TextAlignEnd as AlignRightIcon,
   TextAlignStart as AlignLeftIcon,
@@ -89,6 +87,42 @@ export {
 // `ChevronDown` is already the glyph a menu opens with, and it is the one that
 // means "the next one down" here too. Named twice rather than drawn twice.
 export { ChevronDown as NextMatchIcon } from 'lucide-react';
+
+/*
+ * A link, and a link taken off, as Lucide drew them up to 1.81.
+ *
+ * A release of Lucide after 1.81 redrew the chain, and the Flutter package's
+ * icon set, `lucide_icons_flutter`, still carries 1.81: drawn from
+ * `lucide-react` the two toolbars had two different links on them. These are
+ * the 1.81 drawings, under the names Lucide gave them then, so that the class
+ * on the `<svg>` is the one it was before 1.11.0. They go back to being
+ * imported once the Flutter icon set carries the new chain.
+ */
+export const LinkIcon = /* @__PURE__ */ createLucideIcon('link', [
+  ['path', { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', key: 'left' }],
+  ['path', { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71', key: 'right' }]
+]);
+
+export const UnlinkIcon = /* @__PURE__ */ createLucideIcon('unlink', [
+  [
+    'path',
+    {
+      d: 'm18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71',
+      key: 'upper'
+    }
+  ],
+  [
+    'path',
+    {
+      d: 'm5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71',
+      key: 'lower'
+    }
+  ],
+  ['line', { x1: '8', x2: '8', y1: '2', y2: '5', key: 'top' }],
+  ['line', { x1: '2', x2: '5', y1: '8', y2: '8', key: 'left' }],
+  ['line', { x1: '16', x2: '16', y1: '19', y2: '22', key: 'bottom' }],
+  ['line', { x1: '19', x2: '22', y1: '16', y2: '16', key: 'right' }]
+]);
 
 /*
  * A row taken out of a table, and a column: the bar the glyphs for putting a row
