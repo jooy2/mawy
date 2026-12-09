@@ -4,6 +4,8 @@
 
 ## vNext
 
+## 1.11.0 (2026-12-09)
+
 ### Changed
 
 - **A list button on the paragraph under a list carries that list on.** It wrote its marker a blank line under the list, which CommonMark reads as more of the same list and a loose one, so every item above it became a paragraph and drew further from the next. Where the list above was tight and the new items continue it, the blank line is taken out, as typing the marker there does, and a numbered list counts on from the item above rather than starting at one again. A list that was loose already is left as it was. See [formatting](https://mawy.cdget.com/guide/editor#formatting).
