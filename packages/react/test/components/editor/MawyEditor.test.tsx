@@ -5546,6 +5546,11 @@ describe('tables', () => {
    * the Markdown of each cell, which a paste into a table writes over the cells
    * from the caret on, the way a spreadsheet does, rather than as the text of
    * a whole table inside one cell.
+   *
+   * The editor is given a height, as an application gives it. Without one the
+   * document is a scroll box with no room in it, and WebKit leaves everything
+   * inside such a box out of `innerText`, which the words on the clipboard are
+   * read with: the copy came out as empty cells there and nowhere else.
    */
   it('copies the cells a selection covers, and pastes them over the cells from the caret', async () => {
     const onChange = vi.fn();
@@ -5554,6 +5559,7 @@ describe('tables', () => {
         defaultValue={'| a | b | c |\n| --- | --- | --- |\n| 1 | **2** | 3 |\n| 4 | 5 | 6 |'}
         mode="wysiwyg"
         onChange={onChange}
+        style={{ height: 400 }}
       />
     );
     const body = bodyOf(screen);
@@ -5614,6 +5620,8 @@ describe('tables', () => {
         defaultValue={'| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |'}
         mode="wysiwyg"
         onChange={onChange}
+        // See the copy above for why it has a height.
+        style={{ height: 400 }}
       />
     );
     const body = bodyOf(screen);
