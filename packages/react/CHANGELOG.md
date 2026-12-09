@@ -4,6 +4,8 @@
 
 ## vNext
 
+## 1.11.0 (2026-12-09)
+
 ### Added
 
 - **Cells selected on `wysiwyg` are copied as cells, and pasted into a table the way a spreadsheet pastes a range.** A copy of more than one cell put the table drawn around them on the clipboard, and pasting it back wrote the whole table, pipes and delimiter row, as the words of the one cell the caret was in. The cells are on the clipboard now as what each is written with, as tab-separated text, and as an HTML table a spreadsheet takes. A paste into a table writes them over the cells from the caret's rightwards and down and adds the rows and columns they need; a range copied out of a spreadsheet or a table off a web page pastes the same way. A cut empties the cells it took. See [Tables](https://mawy.cdget.com/guide/editor#tables). This and the editing changes below make `MawyEditor` 3.8 kB larger, at 91.4 kB gzipped; `MawyViewer` is 0.3 kB smaller, at 35.1 kB.
